@@ -1,0 +1,53 @@
+@import "tailwindcss";
+@import "@enqop/livery/styles.css";
+
+/* What an attacker wrote, wherever it ends up. The line below it is there for people who don't see the colour. */
+@utility hostile {
+  border-radius: 0.2em;
+  background: var(--destructive-soft);
+  color: var(--destructive-text);
+  text-decoration: underline dashed var(--destructive);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+  box-decoration-break: clone;
+}
+@utility code-text {
+  font-family: var(--font-code);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
+
+/* The branches of a tree. */
+.tree ul {
+  margin-inline-start: 0.7rem;
+  padding-inline-start: 1.1rem;
+  border-inline-start: 1.5px solid var(--separator);
+}
+.tree li {
+  position: relative;
+  padding-block: 0.2rem;
+}
+.tree ul > li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -1.1rem;
+  inset-block-start: 1.05rem;
+  width: 0.75rem;
+  border-block-start: 1.5px solid var(--separator);
+}
+
+/* The attacker's way over the map. */
+.route {
+  stroke-dasharray: 8 7;
+  animation: route 900ms linear infinite;
+}
+@keyframes route {
+  to {
+    stroke-dashoffset: -15;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route {
+    animation: none;
+  }
+}
