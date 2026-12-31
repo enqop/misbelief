@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm ci --ignore-scripts
       # If CISA can't be reached or the list looks wrong, the site keeps the list from the repository.
       - run: npm run feed || echo "::warning::The list was not updated"
