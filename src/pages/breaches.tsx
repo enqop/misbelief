@@ -1,4 +1,9 @@
-import { Alert, Badge, Button, Field, RadioGroup, Select } from "@enqop/livery";
+import { Alert } from "@/components/ui/alert.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Field } from "@/components/ui/field.tsx";
+import { RadioGroup } from "@/components/ui/radio-group.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { ArrowLeft, ArrowRight, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { beliefById } from "../content/beliefs.ts";

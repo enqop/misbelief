@@ -1,4 +1,7 @@
-import { Alert, Button, Slider, Stat } from "@enqop/livery";
+import { Alert } from "@/components/ui/alert.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Slider } from "@/components/ui/slider.tsx";
+import { Stat } from "@/components/ui/stat.tsx";
 import { Eraser } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 

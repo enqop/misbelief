@@ -1,4 +1,7 @@
-import { Alert, Button, Checkbox, Steps } from "@enqop/livery";
+import { Alert } from "@/components/ui/alert.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Checkbox } from "@/components/ui/checkbox.tsx";
+import { Steps } from "@/components/ui/steps.tsx";
 import { ArrowRight, Check, RotateCcw, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { beliefById } from "../content/beliefs.ts";

@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -41,6 +42,7 @@ export default defineConfig({
   // Relative, so that the site works in any folder, such as on GitHub Pages.
   base: "./",
   plugins: [react(), tailwindcss(), learner, policy],
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   worker: { format: "es" },
   server: { host: "127.0.0.1" },
 });

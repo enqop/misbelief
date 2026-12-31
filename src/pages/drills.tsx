@@ -1,4 +1,8 @@
-import { Alert, Badge, Button, ButtonLink, Meter, ToggleGroup } from "@enqop/livery";
+import { Alert } from "@/components/ui/alert.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button, ButtonLink } from "@/components/ui/button.tsx";
+import { Meter } from "@/components/ui/meter.tsx";
+import { ToggleGroup } from "@/components/ui/toggle-group.tsx";
 import { ArrowRight, Check } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { beliefById } from "../content/beliefs.ts";

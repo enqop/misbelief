@@ -1,4 +1,12 @@
-import { Accordion, Alert, Badge, Button, ButtonLink, CodeBlock, DescriptionList, RadioGroup, Steps, ToggleGroup } from "@enqop/livery";
+import { Accordion } from "@/components/ui/accordion.tsx";
+import { Alert } from "@/components/ui/alert.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button, ButtonLink } from "@/components/ui/button.tsx";
+import { CodeBlock } from "@/components/ui/code-block.tsx";
+import { DescriptionList } from "@/components/ui/description-list.tsx";
+import { RadioGroup } from "@/components/ui/radio-group.tsx";
+import { Steps } from "@/components/ui/steps.tsx";
+import { ToggleGroup } from "@/components/ui/toggle-group.tsx";
 import { ArrowRight, Check, EyeOff, Lightbulb, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { beliefById } from "../content/beliefs.ts";

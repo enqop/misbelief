@@ -17,7 +17,8 @@ A place to learn security by finding out which belief was wrong. You break a sma
 | `src/engine/` | Small systems and the grader. No React, so Node runs it directly |
 | `src/labs/` | One file for each lab. `index.ts` has the order |
 | `src/content/` | Beliefs, breaches, drills, and the feed that `npm run feed` writes |
-| `src/pages/`, `src/ui/`, `src/lib/` | The site, in [Livery](https://github.com/enqop/livery) |
+| `src/pages/`, `src/ui/`, `src/lib/` | The site |
+| `src/components/`, `scripts/livery/` | [Livery](https://github.com/enqop/livery), copied with shadcn. Update it, don't edit it: `npx shadcn@latest add enqop/livery/button --overwrite` |
 | `cli/` | The labs and the incident in a terminal |
 | `.claude/skills/` | Mentor, coach, investigator and lab author. Plain Markdown, for any agent |
 | `.learner/` | What this person did. Ignored by git. Never commit it |
@@ -38,4 +39,4 @@ The person is here to understand. Don't solve a lab for them unless they ask you
 
 ## When you write
 
-Plain sentences and short words. Say what happens, not how bad it is. UI text follows the same rule. Components come from `@enqop/livery`: read `node_modules/@enqop/livery/docs/components/<name>.md` before you use one, and finish with `npm run livery`.
+Plain sentences and short words. Say what happens, not how bad it is. UI text follows the same rule. Components come from `src/components/ui`. Read [the page of a component](https://github.com/enqop/livery/tree/main/docs/components) before you use it, and finish with `npm run livery`.

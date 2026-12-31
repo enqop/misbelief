@@ -100,4 +100,4 @@ They are plain text in [`.claude/skills`](.claude/skills), and [`AGENTS.md`](AGE
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). A lab is one file, and gets its tests by being in the list. [SECURITY.md](SECURITY.md) has the beliefs that this site itself rests on, and what we do about them.
 
-The interface is made with [Livery](https://github.com/enqop/livery). The license is [MIT](LICENSE).
+The interface is made with [Livery](https://github.com/enqop/livery), and its components are copied into `src/components`. The license is [MIT](LICENSE).

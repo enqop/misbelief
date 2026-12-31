@@ -1,4 +1,10 @@
-import { Button, Combobox, Field, Input, RadioGroup, Textarea, ToggleGroup } from "@enqop/livery";
+import { Button } from "@/components/ui/button.tsx";
+import { Combobox } from "@/components/ui/combobox.tsx";
+import { Field } from "@/components/ui/field.tsx";
+import { Input } from "@/components/ui/input.tsx";
+import { RadioGroup } from "@/components/ui/radio-group.tsx";
+import { Textarea } from "@/components/ui/textarea.tsx";
+import { ToggleGroup } from "@/components/ui/toggle-group.tsx";
 import { RotateCcw } from "lucide-react";
 import type { Input as Values, Lab } from "../engine/types.ts";
 

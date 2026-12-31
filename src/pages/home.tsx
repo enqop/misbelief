@@ -1,4 +1,8 @@
-import { Badge, ButtonLink, CodeBlock, Field, Input } from "@enqop/livery";
+import { Badge } from "@/components/ui/badge.tsx";
+import { ButtonLink } from "@/components/ui/button.tsx";
+import { CodeBlock } from "@/components/ui/code-block.tsx";
+import { Field } from "@/components/ui/field.tsx";
+import { Input } from "@/components/ui/input.tsx";
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { beliefById, beliefs } from "../content/beliefs.ts";

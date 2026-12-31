@@ -1,4 +1,4 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@enqop/livery";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table.tsx";
 import { ArrowRight } from "lucide-react";
 import type { MemoryCell, Step, TreeNode } from "../engine/types.ts";
 import { hostileMask } from "../engine/taint.ts";

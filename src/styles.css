@@ -1,5 +1,6 @@
 @import "tailwindcss";
-@import "@enqop/livery/styles.css";
+@import "./components/styles/index.css";
+@import "./components/styles/themes/enqop.css";
 
 /* What an attacker wrote, wherever it ends up. The line below it is there for people who don't see the colour. */
 @utility hostile {

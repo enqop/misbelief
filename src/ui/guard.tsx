@@ -1,4 +1,5 @@
-import { Button, ButtonLink, Empty } from "@enqop/livery";
+import { Button, ButtonLink } from "@/components/ui/button.tsx";
+import { Empty } from "@/components/ui/empty.tsx";
 import { Component, type ReactNode, useEffect, useRef } from "react";
 import { save } from "../lib/progress.ts";
 

@@ -1,4 +1,8 @@
-import { Button, ButtonLink, ColorModeButton, CommandPalette, Empty, SiteHeader } from "@enqop/livery";
+import { Button, ButtonLink } from "@/components/ui/button.tsx";
+import { CommandPalette } from "@/components/ui/command-palette.tsx";
+import { Empty } from "@/components/ui/empty.tsx";
+import { SiteHeader } from "@/components/ui/site-header.tsx";
+import { ColorModeButton } from "@/components/ui/theme.tsx";
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { breaches } from "./content/breaches.ts";

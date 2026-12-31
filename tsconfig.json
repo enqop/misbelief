@@ -3,7 +3,8 @@
     "target": "ES2023", "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"], "module": "ESNext", "moduleResolution": "bundler",
     "jsx": "react-jsx", "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "noUnusedLocals": true, "noUnusedParameters": true,
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src", "test", "cli", "vite.config.ts"]
 }

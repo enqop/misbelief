@@ -1,4 +1,5 @@
-import { Badge, Meter } from "@enqop/livery";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Meter } from "@/components/ui/meter.tsx";
 import { beliefs } from "../content/beliefs.ts";
 import { labs } from "../labs/index.ts";
 import { useProgress } from "../lib/progress.ts";
