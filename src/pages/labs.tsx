@@ -5,6 +5,7 @@ import { useProgress } from "../lib/progress.ts";
 
 export function LabsPage() {
   const progress = useProgress();
+  const next = labs.find((lab) => !progress.labs[lab.id]?.repaired);
   const done = labs.filter((lab) => progress.labs[lab.id]?.repaired).length;
   return (
     <main className="page flex flex-col gap-14 py-12 lg:py-16">
@@ -25,7 +26,7 @@ export function LabsPage() {
                 return (
                   <li key={lab.id} className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1">
                     <div className="flex flex-col gap-0.5"><a className="link type-subheading" href={`#/labs/${lab.id}`}>{lab.title}</a><span className="type-body text-muted-foreground">{lab.topic}</span></div>
-                    <span className="flex items-center gap-3">{mine?.repaired ? <Badge tone="success">Repaired</Badge> : mine?.broken ? <Badge tone="warning">Broken, not repaired</Badge> : null}<span className="type-small text-muted-foreground tabular-nums">{lab.minutes} min</span></span>
+                    <span className="flex items-center gap-3">{lab === next && <Badge tone="info">{done === 0 ? "Start here" : "Go on here"}</Badge>}{mine?.repaired ? <Badge tone="success">Repaired</Badge> : mine?.broken ? <Badge tone="warning">Broken, not repaired</Badge> : null}<span className="type-small text-muted-foreground tabular-nums">{lab.minutes} min</span></span>
                   </li>
                 );
               })}

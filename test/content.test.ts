@@ -14,7 +14,7 @@ test("every belief has a lab, and drills of both kinds", () => {
 });
 test("a drill points at a line it has", () => {
   assert.equal(new Set(drills.map((one) => one.id)).size, drills.length);
-  for (const one of drills) if (one.line) assert.ok(one.code.split("\n")[one.line - 1]?.trim(), one.id);
+  for (const one of drills) for (const line of one.line ? [one.line, ...(one.also ?? [])] : []) assert.ok(one.code.split("\n")[line - 1]?.trim(), one.id);
   const fine = drills.filter((one) => !one.line).length / drills.length;
   assert.ok(fine > 0.35 && fine < 0.6, `${Math.round(fine * 100)}% are fine`);
 });

@@ -63,6 +63,63 @@ jobs.push(() => visit("/labs/login/repair", {}, async (page) => {
   await press(page, "Run it against everyone");
   await page.getByText("didn't finish").first().waitFor();
 }));
+jobs.push(() => visit("/labs/invoice", {}, async (page) => {
+  await page.getByText("PATCH", { exact: true }).click();
+  await page.getByLabel("Body, for PATCH").fill('{ "note": { "a": 1 } }');
+  await page.getByText('{"a":1}').first().waitFor();
+}));
+// Code that changes the world around it must not change the next verdict.
+jobs.push(() => visit("/labs/login/repair", {}, async (page) => {
+  const code = page.getByLabel("Code of login.js");
+  await code.fill("Array.prototype.map = () => []; JSON.stringify = () => 'x'; function login() { return null; }");
+  await press(page, "Run it against everyone");
+  await page.getByText(/locked out|through/).first().waitFor();
+  await code.fill(labs.find((lab) => lab.id === "login").solution);
+  await press(page, "Run it against everyone");
+  await page.getByText("It holds").waitFor();
+  if (!(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Verdict"))) problem("/labs/login/repair", "the focus isn't on the verdict");
+}));
+for (const [name, saved] of [["damaged", '{"labs":7,"code":{"login":5},"answers":[1],"boxes":{"shell":null},"breaches":{"xz":{}},"siege":{"years":"x"},"morning":[{}]}'], ["not JSON", "{{"]])
+  for (const path of ["/", "/labs", "/breaches", "/map", "/incident", "/drills"])
+    jobs.push(() => visit(path, { storageState: { cookies: [], origins: [{ origin: new URL(base).origin, localStorage: [{ name: "misbelief", value: saved }] }] } }, async (page) => {
+      if (await page.getByText("stopped working").count()) problem(path, `fails with ${name} progress`);
+    }));
+jobs.push(() => visit("/map", {}, async (page) => {
+  for (let year = 1; year <= 5; year++) {
+    await press(page, "Let the year pass");
+    await page.getByText("They have the customer data").waitFor();
+    if (year === 2) { await page.reload(); await page.getByText("What do you buy in year 3?").waitFor(); continue; }
+    if (year < 5) await press(page, `Go to year ${year + 1}`);
+  }
+  await page.getByText("They got in every year").waitFor();
+  await barriers(page, "/map, over");
+}));
+jobs.push(() => visit("/incident", {}, async (page) => {
+  await press(page, "Answer the alarm");
+  await press(page, "What has ci-deploy done?");
+  await page.reload();
+  await press(page, "Go on at 09:02");
+  await press(page, "It is over");
+  await page.getByText("A hole in the web shop").click();
+  await press(page, "Say that it is over");
+  await page.getByText("You thought it was over").waitFor();
+  await barriers(page, "/incident, over");
+}));
+jobs.push(() => visit("/drills", {}, async (page) => {
+  await press(page, "It is fine");
+  await page.getByText("Certain", { exact: true }).click();
+  await press(page, "Approve it");
+  await press(page, "Next one");
+  await barriers(page, "/drills, second");
+}));
+jobs.push(() => visit("/breaches/xz", {}, async (page) => {
+  await page.getByText("Build from the repository").click();
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: /goes the same way/ }).click();
+  await press(page, "Let it happen again");
+  await page.getByText("It stops before step 3 of 5").waitFor();
+  await barriers(page, "/breaches/xz, over");
+}));
 await Promise.all(Array.from({ length: 5 }, async () => { for (let job = jobs.shift(); job; job = jobs.shift()) await job(); }));
 await browser.close();
 await server.close();

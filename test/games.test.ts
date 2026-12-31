@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { act, begin, pass, report, type Move } from "../src/engine/incident.ts";
-import { cheapest, defences, places, rounds, ways } from "../src/engine/siege.ts";
+import { act, begin, pass, replay, report, targetsNow, type Move } from "../src/engine/incident.ts";
+import { cheapest, defences, places, rounds, ways, worth } from "../src/engine/siege.ts";
 
 test("siege: ways lead between places, and defences act on ways", () => {
   const ids = new Set(places.map((place) => place.id));
@@ -55,4 +55,29 @@ test("incident: signing Noor out while the laptop is infected doesn't last", () 
 test("incident: blocking an address buys minutes", () => {
   const later = pass(play([{ kind: "ip", target: "192.0.2.44" }]), 60);
   assert.ok(later.lost > 120_000);
+});
+test("incident: a new key that is taken again rings", () => {
+  const later = pass(play([{ kind: "key", target: "ci-deploy" }]), 60);
+  assert.ok(later.log.some((entry) => /reading customer data again/.test(entry.text)));
+});
+test("incident: closing the shop at once can still reach every goal", () => {
+  const end = play([{ kind: "shop", target: "everything" }, { kind: "laptop", target: "noor-laptop" }, { kind: "person", target: "noor" }, { kind: "key", target: "ci-deploy" }, { kind: "key", target: "backup-svc" }, { kind: "shop", target: "everything" }], 4);
+  assert.equal(report(pass(end, 20), "challenge").stars, 3);
+});
+test("incident: what was left open costs more until noon", () => {
+  const state = play([{ kind: "key", target: "ci-deploy" }]);
+  const { end, ending } = report(state, "challenge");
+  assert.ok(end.lost > state.lost);
+  assert.match(ending, /By noon/);
+});
+test("incident: a morning can be played again from its steps", () => {
+  const moves: (Move | number)[] = [2, 2, { kind: "ip", target: "192.0.2.44" }, 2, { kind: "key", target: "ci-deploy" }, 2, 2, 2, 2, 2, 2];
+  assert.deepEqual(replay(moves), moves.reduce((state, one) => (typeof one === "number" ? pass(state, one) : act(state, one)), begin()));
+  assert.ok(!targetsNow(begin(), "ip").includes("192.0.2.91"));
+  assert.ok(targetsNow(replay(moves), "ip").includes("192.0.2.91"));
+});
+test("siege: the ending can tell what carried and what didn't", () => {
+  const { carries, idle } = worth(["passkeys", "asks", "poster", "monthly"]);
+  assert.ok(carries.some((one) => one.id === "asks"));
+  assert.ok(idle.some((one) => one.id === "monthly"));
 });

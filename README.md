@@ -44,11 +44,11 @@ Each week the site sorts CISA's list of vulnerabilities that attackers really us
 
 <img src="docs/lab.png" alt="The lab about race conditions. Two requests take turns, both read a balance of 100, and both pay out 80." width="860">
 
-**10 breaches**, from Equifax to 1Password, told from the reports of those who investigated them. You may change one thing before it happens, and then watch it happen again. Some popular answers change nothing.
+**10 breaches**, from Equifax to 1Password, told from the reports of those who investigated them. You may change one thing before it happens, say how far they will get now, and then watch it happen again. Some popular answers change nothing.
 
-**An incident.** It is 9:00, an alarm rings, and the attacker keeps working while you read the logs.
+**An incident.** It is 9:00, an alarm rings, and the attacker keeps working while you read the logs. You say when it is over. If it wasn't, you see what they did with the rest of the morning.
 
-**A map.** Defend a company for five years, with too little money. The attacker takes the cheapest way that is left.
+**A map.** Defend a company for five years, with too little money. Every way in has a price, and the attacker takes the cheapest one that is left.
 
 **34 pull requests** to approve or refuse. About half of them are fine, because a reviewer who finds something every time is as useless as one who never does. You also say how sure you are, and learn whether you know when you know.
 

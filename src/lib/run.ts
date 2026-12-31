@@ -1,36 +1,40 @@
 import type { Input, Play, Verdict } from "../engine/types.ts";
 
 const LIMIT = 4000;
-let worker: Worker | undefined;
-let count = 0;
-const waiting = new Map<number, { done: (result: unknown) => void; late: unknown; timer: ReturnType<typeof setTimeout> }>();
+interface Job { lab: string; source: string; input?: Input }
+interface Room { worker: Worker; ready: Promise<boolean> }
 
-function start() {
-  const next = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-  next.onmessage = ({ data }: MessageEvent<{ id: number; result: unknown }>) => {
-    const job = waiting.get(data.id);
-    if (!job) return;
-    clearTimeout(job.timer);
-    waiting.delete(data.id);
-    job.done(data.result);
-  };
-  return next;
+/** Each run gets a worker of its own, and the worker is thrown away afterwards. So code that changes
+ * the world around it (JSON, Array.prototype) or never ends can't spoil a later verdict. */
+function open(): Room {
+  const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  const ready = new Promise<boolean>((resolve) => {
+    worker.addEventListener("message", () => resolve(true), { once: true });
+    worker.addEventListener("error", () => resolve(false), { once: true });
+  });
+  return { worker, ready };
 }
-function send<T>(job: { lab: string; source: string; input?: Input }, late: T): Promise<T> {
-  worker ??= start();
-  const id = ++count;
-  return new Promise((resolve) => {
-    // Code that never ends is stopped, together with its worker.
-    const timer = setTimeout(() => {
-      worker?.terminate();
-      worker = undefined;
-      for (const other of waiting.values()) { clearTimeout(other.timer); other.done(other.late); }
-      waiting.clear();
-    }, LIMIT);
-    waiting.set(id, { done: resolve as (result: unknown) => void, late, timer });
-    worker?.postMessage({ id, ...job });
+/** The next one is started ahead of time, so that nobody waits for it. */
+let spare: Room | undefined;
+
+async function send<T>(job: Job, late: T, broken: T, signal?: AbortSignal): Promise<T> {
+  const { worker, ready } = spare ?? open();
+  spare = open();
+  const stop = () => worker.terminate();
+  signal?.addEventListener("abort", stop, { once: true });
+  // The clock starts when the worker is there, so a slow connection isn't blamed on the code.
+  if (!(await ready)) return broken;
+  return new Promise<T>((resolve) => {
+    const end = (result: T) => { clearTimeout(timer); signal?.removeEventListener("abort", stop); stop(); resolve(result); };
+    const timer = setTimeout(() => end(late), LIMIT);
+    worker.onmessage = ({ data }: MessageEvent<{ result: T }>) => end(data.result);
+    worker.onerror = (event) => { event.preventDefault(); end(broken); };
+    worker.postMessage(job);
   });
 }
 const SLOW = "This code didn't finish in four seconds, so it was stopped. Is there a loop that never ends?";
-export const playLab = (lab: string, source: string, input: Input) => send<Play>({ lab, source, input }, { steps: [], won: false, say: SLOW });
-export const gradeLab = (lab: string, source: string) => send<Verdict>({ lab, source }, { ok: false, error: SLOW, results: [] });
+const GONE = "The code couldn't be run. Reload the page and try again.";
+export const playLab = (lab: string, source: string, input: Input, signal?: AbortSignal) =>
+  send<Play>({ lab, source, input }, { steps: [], won: false, say: SLOW }, { steps: [], won: false, say: GONE }, signal);
+export const gradeLab = (lab: string, source: string) =>
+  send<Verdict>({ lab, source }, { ok: false, error: SLOW, results: [] }, { ok: false, error: GONE, results: [] });

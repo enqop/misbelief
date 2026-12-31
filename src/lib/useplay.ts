@@ -1,18 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Input, Lab, Play } from "../engine/types.ts";
 import { playLab } from "./run.ts";
 
 /** Runs the lab again a moment after the last change, and keeps the newest answer. */
 export function usePlay(lab: Lab, source: string, input: Input): Play | undefined {
   const [result, setResult] = useState<Play>();
-  const latest = useRef(0);
   const key = JSON.stringify(input);
   useEffect(() => {
-    const turn = ++latest.current;
+    const stop = new AbortController();
     const timer = setTimeout(() => {
-      playLab(lab.id, source, JSON.parse(key)).then((next) => { if (turn === latest.current) setResult(next); });
+      playLab(lab.id, source, JSON.parse(key), stop.signal).then((next) => { if (!stop.signal.aborted) setResult(next); });
     }, 120);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); stop.abort(); };
   }, [lab, source, key]);
   return result;
 }

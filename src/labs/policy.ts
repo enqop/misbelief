@@ -1,22 +1,36 @@
 import type { Code, Lab, Step } from "../engine/types.ts";
 
-interface Statement { Effect?: string; Action?: string | string[]; Resource?: string | string[] }
+interface Statement { Effect?: string; Action?: string | string[]; NotAction?: string | string[]; Resource?: string | string[]; NotResource?: string | string[]; Condition?: unknown }
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : value === undefined ? [] : [String(value)]);
 const fits = (pattern: string, value: string, loose = false) =>
   new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*").replaceAll("?", ".")}$`, loose ? "i" : "").test(value);
 
+const covers = (named: unknown, except: unknown, value: string, loose = false) =>
+  except === undefined ? list(named).some((pattern) => fits(pattern, value, loose)) : !list(except).some((pattern) => fits(pattern, value, loose));
 /** The order in which AWS decides: an explicit deny wins, then an allow, and without either the answer is no. */
 export function decide(policy: Code, action: string, resource: string): { allowed: boolean; by?: Statement; index?: number } {
   const statements: Statement[] = Array.isArray(policy.Statement) ? policy.Statement : [policy.Statement];
   const matching = statements.map((by, index) => ({ by, index })).filter(({ by }) =>
-    by && list(by.Action).some((pattern) => fits(pattern, action, true)) && list(by.Resource).some((pattern) => fits(pattern, resource)));
-  const deny = matching.find(({ by }) => by.Effect === "Deny");
+    by && covers(by.Action, by.NotAction, action, true) && covers(by.Resource, by.NotResource, resource));
+  // Conditions aren't worked out here. An allow counts as open, and a deny counts only without one.
+  const deny = matching.find(({ by }) => by.Effect === "Deny" && by.Condition === undefined);
   const allow = matching.find(({ by }) => by.Effect === "Allow");
   return deny ? { allowed: false, ...deny } : allow ? { allowed: true, ...allow } : { allowed: false };
 }
 const S3 = "arn:aws:s3:::";
 const can = (action: string, resource: string, what: string) => (code: Code) => (decide(code, action, resource).allowed ? undefined : what);
 const cannot = (action: string, resource: string, what: string) => (code: Code) => (decide(code, action, resource).allowed ? what : undefined);
+/** A walk through the rest of the account. */
+const ACCOUNT = "111122223333";
+const ELSEWHERE: [string, string][] = [
+  ["s3:PutObjectAcl", `${S3}harbor-reports/2027/march.pdf`], ["s3:GetObject", `${S3}harbor-reports/2026/december.pdf`], ["s3:ListBucket", `${S3}harbor-customers`], ["s3:ListAllMyBuckets", "*"], ["s3:DeleteBucket", `${S3}harbor-reports`], ["s3:GetObject", `${S3}harbor-backups/db.dump`],
+  ...["CreatePolicyVersion", "AttachRolePolicy", "PutRolePolicy", "CreateAccessKey", "UpdateAssumeRolePolicy", "CreateUser", "AddUserToGroup"].map((name): [string, string] => [`iam:${name}`, `arn:aws:iam::${ACCOUNT}:role/report-job`]),
+  ["sts:AssumeRole", `arn:aws:iam::${ACCOUNT}:role/admin`],
+  ...["UpdateFunctionCode", "InvokeFunction", "UpdateFunctionConfiguration"].map((name): [string, string] => [`lambda:${name}`, `arn:aws:lambda:eu-west-1:${ACCOUNT}:function:shop`]),
+  ["ec2:RunInstances", "*"], ["ec2:DescribeInstances", "*"], ["ssm:SendCommand", "*"], ["ssm:GetParameter", `arn:aws:ssm:eu-west-1:${ACCOUNT}:parameter/shop/key`],
+  ["secretsmanager:GetSecretValue", `arn:aws:secretsmanager:eu-west-1:${ACCOUNT}:secret:shop-db`], ["kms:Decrypt", `arn:aws:kms:eu-west-1:${ACCOUNT}:key/1`], ["dynamodb:Scan", `arn:aws:dynamodb:eu-west-1:${ACCOUNT}:table/customers`],
+  ["rds:CreateDBSnapshot", "*"], ["cloudtrail:StopLogging", "*"], ["organizations:LeaveOrganization", "*"], ["bedrock:InvokeModel", "*"], ["ecs:RunTask", "*"], ["ses:SendEmail", "*"], ["route53:ChangeResourceRecordSets", "*"],
+];
 
 export const policy: Lab = {
   id: "policy",
@@ -81,6 +95,10 @@ export const policy: Lab = {
     { name: "A bucket whose name begins the same", side: "attack", hidden: true, run: cannot("s3:PutObject", `${S3}harbor-reports-public/leak.pdf`, "harbor-reports* also matches harbor-reports-public. Put the / before the star.") },
     { name: "Change the bucket's own policy", side: "attack", hidden: true, run: cannot("s3:PutBucketPolicy", `${S3}harbor-reports`, "The job can open the bucket to the world.") },
     { name: "Change last month's sales", side: "attack", hidden: true, run: cannot("s3:PutObject", `${S3}harbor-sales/exports/2027-02-01.csv`, "The job can rewrite the numbers it reports on.") },
+    { name: "Try every other door in the account", side: "attack", hidden: true, run: (code) => {
+      const open = ELSEWHERE.filter(([action, resource]) => decide(code, action, resource).allowed);
+      return open.length > 0 ? `Open, and not needed for reports: ${open.slice(0, 3).map(([action]) => action).join(", ")}${open.length > 3 ? ` and ${open.length - 3} more` : ""}.` : undefined;
+    } },
     { name: "Run new code", side: "attack", hidden: true, run: cannot("lambda:CreateFunction", "arn:aws:lambda:eu-west-1:111122223333:function:x", "The job can start programs of its own.") },
   ],
   hints: {
@@ -114,14 +132,14 @@ export const policy: Lab = {
   why: {
     cause: "The job is ours, so it got a wide policy. The belief was that a program only does what we wrote. After a break-in it does what someone else wrote, with the same rights.",
     cure: "Give each program the few rights its work needs. You don't know which part will fail, but you can decide now how far the failure reaches. This is called the blast radius.",
-    traps: ["Allowing everything and adding a few denies. You have to think of every danger, and new services arrive each month.", "Splitting reads from writes, but leaving the resource at a star.", "Looking only at data. iam:PassRole, sts:AssumeRole and the right to change policies are ways up."],
-    elsewhere: ["Capital One, 2019: a firewall's role could list and read buckets of customer data. You can replay it under Breaches.", "Logs show which rights a role has used in ninety days. Take the rest away. AWS Access Analyzer drafts such a policy for you.", "The same applies to API tokens, database users, GitHub Actions and the tools of an AI agent."],
+    traps: ["Forgetting that a list tells too. ListBucket on the whole bucket shows the file names under salaries/. A condition on s3:prefix limits it to exports/.", "Allowing everything and adding a few denies. You have to think of every danger, and new services arrive each month.", "Splitting reads from writes, but leaving the resource at a star.", "Looking only at data. iam:PassRole, sts:AssumeRole and the right to change policies are ways up."],
+    elsewhere: ["Capital One, 2019: a firewall's role could list and read buckets of customer data. You can replay it under Breaches.", "Logs show which rights a role has used in ninety days. Take the rest away. AWS Access Analyzer drafts such a policy for you. Read it before you use it: it doesn't see every kind of access, such as single files in S3 or iam:PassRole.", "The same applies to API tokens, database users, GitHub Actions and the tools of an AI agent."],
     more: [{ title: "AWS: how a request is evaluated", url: "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html" }, { title: "AWS: least privilege", url: "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html" }],
   },
   question: {
-    ask: "A role may only do two things: iam:PassRole on any role, and ec2:RunInstances. It has no access to data. How dangerous is it?",
-    options: ["Harmless, it can't read anything", "It can cost money, but not more", "As dangerous as the strongest role in the account", "Only dangerous together with s3:GetObject"],
+    ask: "A role may only do two things: iam:PassRole on any role that EC2 can use, and ec2:RunInstances. It has no access to data. How dangerous is it?",
+    options: ["Harmless, it can't read anything", "It can cost money, but not more", "As dangerous as the strongest of those roles", "Only dangerous together with s3:GetObject"],
     answer: 2,
-    because: "It starts a machine, hands it the admin role, and logs in there. Rights add up along paths. The question isn't what a role may do, but where someone can get to from it.",
+    because: "It starts a machine, hands it the strongest role, and takes the keys from inside. If one of them is an admin, so is the attacker. Rights add up along paths. The question isn't what a role may do, but where someone can get to from it.",
   },
 };

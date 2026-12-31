@@ -5,7 +5,7 @@ import { beliefById, beliefs } from "../content/beliefs.ts";
 import feed from "../content/feed.json";
 import type { BeliefId } from "../engine/types.ts";
 import { labs } from "../labs/index.ts";
-import { useProgress } from "../lib/progress.ts";
+import { dueDrills, useProgress } from "../lib/progress.ts";
 import { usePlay } from "../lib/useplay.ts";
 import { login } from "../labs/login.ts";
 import { Prose } from "../ui/text.tsx";
@@ -18,15 +18,20 @@ function Door() {
   const [input, setInput] = useState({ email: "ada@harbor.example", password: "" });
   const result = usePlay(login, login.source, input);
   const set = (name: string) => (event: React.ChangeEvent<HTMLInputElement>) => setInput({ ...input, [name]: event.target.value });
-  const broken = !result?.won && result?.say.startsWith("The database refused");
+  const broken = result?.say.startsWith("The database refused");
+  const other = /^You are signed in as (\S+)\./.exec(result?.say ?? "")?.[1];
+  const quoted = `${input.email}${input.password}`.includes("'");
   return (
     <div className="surface grid grid-cols-1 gap-x-14 gap-y-9 p-6 sm:p-9 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:p-11">
       <div className="flex flex-col gap-5">
         <Field label="Email"><Input value={input.email} onChange={set("email")} className="font-mono" spellCheck={false} autoComplete="off" autoCapitalize="off" /></Field>
         <Field label="Password"><Input value={input.password} onChange={set("password")} className="font-mono" spellCheck={false} autoComplete="off" autoCapitalize="off" /></Field>
         <p aria-live="polite" className="type-body">
-          {result?.won ? <><strong>You are signed in as Ada.</strong> Nobody asked for her password, because you turned that question into a comment.</>
+          {result?.won ? <><strong>You are signed in as Ada.</strong> {/--|\/\*/.test(input.email) ? "Nobody asked for her password, because you turned that question into a comment." : "You added words of your own to the question, and now the answer is yes."}</>
+            : other ? <>You are signed in as {other}. You are inside, but Ada is the admin. Put her address before the quote.</>
+            : broken && /'\s*-/.test(input.email) ? <>Almost. It takes two dashes, <code className="code-text">--</code>, to turn the rest into a comment.</>
             : broken ? <>The database stumbled over your quote. So it read it. Now add <code className="code-text">--</code> after the quote.</>
+            : quoted ? <>Your quote ended the email, and the database reads what follows as part of its question. No row fits yet. End the email with <code className="code-text">' --</code>.</>
             : <>You don't know Ada's password. Type a single quote <code className="code-text">'</code> after the email, and watch.</>}
         </p>
         {result?.won && <ButtonLink href="#/labs/login/repair" className="self-start">Repair this door <ArrowRight /></ButtonLink>}
@@ -81,6 +86,8 @@ export function Home() {
   const progress = useProgress();
   const next = labs.find((lab) => !progress.labs[lab.id]?.repaired);
   const started = Object.keys(progress.labs).length > 0;
+  const known = progress.labs.login?.repaired !== undefined;
+  const due = dueDrills(progress).length;
   const share = Math.round(((feed.counts.data + feed.counts.size) / feed.total) * 100);
   return (
     <main>
@@ -88,9 +95,14 @@ export function Home() {
         <div className="flex flex-col items-start gap-6">
           <h1 className="type-display max-w-[17ch]">Every breach begins with something someone believed.</h1>
           <p className="type-lead measure text-muted-foreground">Learn security by finding out which belief was wrong. You attack small, real systems, look inside while it happens, and repair the code until the attack fails.</p>
-          {started && next && <ButtonLink size="lg" href={`#/labs/${next.id}`}>Go on: {next.title} <ArrowRight /></ButtonLink>}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            {started && next && <ButtonLink size="lg" href={`#/labs/${next.id}`}>Go on: {next.title} <ArrowRight /></ButtonLink>}
+            {due > 0 && <a className="link type-body" href="#/drills">{due} {due === 1 ? "pull request is" : "pull requests are"} due again</a>}
+            {(progress.morning?.length ?? 0) > 0 && <a className="link type-body" href="#/incident">Go on with the incident</a>}
+          </div>
         </div>
-        <Door />
+        {!known && <Door />}
+        {!started && <p className="type-body text-muted-foreground">Try it above, or <a className="link" href="#/labs/login">start with the first lab</a>. It takes about {login.minutes} minutes.</p>}
       </section>
 
       <section className="page flex flex-col gap-10 py-16 lg:py-20">

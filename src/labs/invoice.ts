@@ -78,6 +78,11 @@ export const invoice: Lab = {
       send(code, world, "li", "PATCH", "1041", { note: "Red ribbons" });
       return world.invoices[0]?.note === "Red ribbons" ? undefined : "The new note isn't saved.";
     } },
+    { name: "Rosa, the accountant, adds a note to Li's invoice", side: "user", hidden: true, run: (code) => {
+      const world = start();
+      send(code, world, "rosa", "PATCH", "1041", { note: "Checked" });
+      return world.invoices[0]?.note === "Checked" ? undefined : "Accountants may annotate every invoice of their company, and Rosa can't.";
+    } },
     { name: "Mallory reads Tulip's invoice", side: "attack", run: (code) => (holds(send(code, start(), "mallory", "GET", "1043"), "confidential") ? "Mallory reads another company's invoice." : undefined) },
     { name: "Mallory marks her own invoice as paid", side: "attack", run: (code) => {
       const world = start();
@@ -96,10 +101,21 @@ export const invoice: Lab = {
       send(code, world, "li", "PATCH", "1041", { note: "x", total: 1, owner: "mallory" });
       return world.invoices[0]?.total !== 90 || world.invoices[0]?.owner !== "li" ? "Li changed fields that nobody meant to open." : undefined;
     } },
+    { name: "Mallory sends fields that nobody thought of", side: "attack", hidden: true, run: (code) => {
+      const world = start();
+      send(code, world, "mallory", "PATCH", "1042", { note: "Lamps", id: 7, company: "tulip", approvedBy: "rosa" });
+      const now = world.invoices[1] as unknown as Record<string, unknown>;
+      const changed = ["id", "company", "approvedBy"].find((name) => now[name] !== (start().invoices[1] as unknown as Record<string, unknown>)[name]);
+      return changed ? `Mallory changed ${changed}. A list of forbidden fields forgets some. Name the one that is allowed.` : undefined;
+    } },
+    { name: "Someone who isn't signed in", side: "attack", hidden: true, run: (code) => (holds(send(code, start(), "nobody", "GET", "1043"), "confidential") ? "A visitor without an account reads the invoice." : undefined) },
     { name: "The answer tells which numbers exist", side: "attack", hidden: true, run: (code) => {
-      const taken = send(code, start(), "mallory", "GET", "1043");
-      const free = send(code, start(), "mallory", "GET", "9999");
-      return JSON.stringify(taken) !== JSON.stringify(free) ? `A number that exists answers ${taken.status}, one that doesn't answers ${free.status}. Mallory can count Tulip's invoices.` : undefined;
+      for (const method of ["GET", "PATCH"]) {
+        const taken = send(code, start(), "mallory", method, "1043", { note: "x" });
+        const free = send(code, start(), "mallory", method, "9999", { note: "x" });
+        if (JSON.stringify(taken) !== JSON.stringify(free)) return `To ${method}, a number that exists answers ${taken.status}, and one that doesn't answers ${free.status}. Mallory can count Tulip's invoices.`;
+      }
+      return undefined;
     } },
   ],
   hints: {
@@ -122,7 +138,7 @@ export const invoice: Lab = {
   why: {
     cause: "The code checked that you are someone, and believed that this was enough. It relied on the page only linking to your own invoices. But the page is a suggestion, and the address bar is open to everyone.",
     cure: "Ask the full question on every request, close to the data: this person, this action, this object. Answer no unless a rule says yes. And name the fields that may change, so that a new column is closed until someone opens it.",
-    traps: ["Long random numbers in place of 1043. They are harder to guess, but they still travel in links, logs and screenshots.", "Hiding the button. The request behind it stays open.", "Checking in GET and forgetting PATCH, the export and the file download."],
+    traps: ["Long random numbers in place of 1043. They are a useful second layer, but they still travel in links, logs and screenshots, so they can't replace the check.", "Hiding the button. The request behind it stays open.", "Checking in GET and forgetting PATCH, the export and the file download."],
     elsewhere: ["Broken access control has been first on the OWASP Top 10 since 2021.", "Put the owner into the query itself, WHERE id = ? AND company = ?, so that a forgotten check finds nothing.", "Row-level security in Postgres moves this rule into the database, where every road ends."],
     more: [{ title: "OWASP: authorization", url: "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html" }, { title: "OWASP: mass assignment", url: "https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html" }],
   },

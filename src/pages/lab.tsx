@@ -1,6 +1,6 @@
-import { Accordion, Alert, Badge, Button, ButtonLink, CodeBlock, DescriptionList, RadioGroup, Steps } from "@enqop/livery";
+import { Accordion, Alert, Badge, Button, ButtonLink, CodeBlock, DescriptionList, RadioGroup, Steps, ToggleGroup } from "@enqop/livery";
 import { ArrowRight, Check, EyeOff, Lightbulb, RotateCcw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { beliefById } from "../content/beliefs.ts";
 import type { Input, Lab, Verdict } from "../engine/types.ts";
 import { labs } from "../labs/index.ts";
@@ -10,6 +10,7 @@ import { gradeLab } from "../lib/run.ts";
 import { firstInput, hostileInputs, usePlay } from "../lib/useplay.ts";
 import { colour } from "../ui/code.tsx";
 import { Editor } from "../ui/editor.tsx";
+import { focusOn } from "../ui/guard.tsx";
 import { Extra } from "../ui/extras.tsx";
 import { Fields } from "../ui/fields.tsx";
 import { Prose } from "../ui/text.tsx";
@@ -37,6 +38,8 @@ function Break({ lab }: { lab: Lab }) {
   const result = usePlay(lab, lab.source, input);
   const progress = useProgress().labs[lab.id];
   const won = result?.won ?? false;
+  const first = firstInput(lab);
+  const touched = Object.keys(first).some((name) => first[name] !== input[name]);
   useEffect(() => { if (won) save((now) => (now.labs[lab.id]?.broken ? now : { ...now, labs: { ...now.labs, [lab.id]: { ...now.labs[lab.id], broken: Date.now() } } })); }, [won, lab.id]);
   return (
     <div className="grid grid-cols-1 gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)]">
@@ -45,8 +48,8 @@ function Break({ lab }: { lab: Lab }) {
           <h2 className="type-heading">{lab.goal}</h2>
         </div>
         <Fields lab={lab} input={input} onChange={setInput} />
-        <div aria-live="polite" className="flex flex-col gap-4">
-          {result && <Alert tone={result.won ? "success" : "info"} title={result.won ? "You did it" : "Not yet"}>{result.say}</Alert>}
+        <div aria-live="polite" className="break-words">
+          {result && (touched || result.won) && <Alert tone={result.won ? "success" : "info"} title={result.won ? "You did it" : "Not yet"}>{result.say}</Alert>}
         </div>
         {won || progress?.broken
           ? <div className="flex flex-col items-start gap-3"><Button size="lg" onClick={() => go(`/labs/${lab.id}/repair`)}>Now repair it <ArrowRight /></Button></div>
@@ -96,12 +99,18 @@ function Results({ verdict, stale }: { verdict: Verdict; stale: boolean }) {
 /** The attack that worked before, against the code as it is now. */
 function Rerun({ lab, source }: { lab: Lab; source: string }) {
   const [input, setInput] = useState<Input>(() => ({ ...firstInput(lab), ...lab.exploit }));
-  const result = usePlay(lab, source, input);
+  const [whose, setWhose] = useState("mine");
+  const first = whose === "first";
+  const result = usePlay(lab, first ? lab.source : source, input);
   return (
     <section className="flex flex-col gap-8 border-separator border-t pt-12">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2"><h2 className="type-heading">Look inside with your code in place</h2><Legend /></div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2"><h2 className="type-heading">The same attack, before and after</h2><Legend /></div>
       <div className="grid grid-cols-1 gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-6"><Fields lab={lab} input={input} onChange={setInput} />{result && <Alert tone={result.won ? "destructive" : "success"} title={result.won ? "This attack still works" : "This attack fails"}>{result.say}</Alert>}</div>
+        <div className="flex flex-col gap-6">
+          <ToggleGroup label="Whose code runs" items={[{ value: "first", label: "The first code" }, { value: "mine", label: "Your code" }]} value={whose} onValueChange={setWhose} className="self-start" />
+          <Fields lab={lab} input={input} onChange={setInput} />
+          {result && <div aria-live="polite" className="break-words"><Alert tone={result.broken ? "warning" : result.won ? "destructive" : "success"} title={result.broken ? "The code itself doesn't work" : result.won ? (first ? "This attack worked" : "This attack still works") : "This attack fails"}>{result.say}</Alert></div>}
+        </div>
         <div className="min-w-0">{result && <Xray steps={result.steps} inputs={hostileInputs(lab, input)} />}</div>
       </div>
     </section>
@@ -114,12 +123,15 @@ function Repair({ lab }: { lab: Lab }) {
   const source = progress.code[lab.id] ?? lab.source;
   const [verdict, setVerdict] = useState<{ of: string; verdict: Verdict }>();
   const [busy, setBusy] = useState(false);
+  const answer = useRef<HTMLDivElement>(null);
   const setSource = (text: string) => save((now) => ({ ...now, code: { ...now.code, [lab.id]: text } }));
   const check = async (text = source) => {
     setBusy(true);
     const result = await gradeLab(lab.id, text);
     setVerdict({ of: text, verdict: result });
     setBusy(false);
+    // On a small screen the answer is below the editor.
+    requestAnimationFrame(() => focusOn(answer.current, (answer.current?.getBoundingClientRect().top ?? 0) > innerHeight * 0.7 || (answer.current?.getBoundingClientRect().top ?? 0) < 0));
     markLab(lab.id, { tries: (mine?.tries ?? 0) + 1, ...(result.ok && !mine?.repaired ? { repaired: Date.now() } : {}) });
   };
   const fresh = verdict?.of === source;
@@ -132,7 +144,7 @@ function Repair({ lab }: { lab: Lab }) {
     <div className="grid grid-cols-1 gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
       <div className="flex min-w-0 flex-col gap-6">
         <div className="measure flex flex-col gap-2">
-          <h2 className="type-heading">Change the code until attacks fail and people don't</h2>
+          <h2 data-arrive className="type-heading">Change the code until attacks fail and people don't</h2>
           <p className="type-body text-muted-foreground">Your code is run, not read. Some of the attacks are new to you, so a list of forbidden words won't last.</p>
         </div>
         <Editor file={lab.file} label={`Code of ${lab.file}`} value={source} onChange={setSource} />
@@ -144,7 +156,7 @@ function Repair({ lab }: { lab: Lab }) {
         <Hints list={lab.hints.fix} onOpen={() => markLab(lab.id, { hints: (mine?.hints ?? 0) + 1 })} />
         {(mine?.tries ?? 0) >= 2 && !mine?.repaired && <Button variant="link" className="self-start" onClick={() => { setSource(lab.solution); markLab(lab.id, { gaveUp: true }); }}>Put a working repair into the editor, and read it</Button>}
       </div>
-      <div className="flex min-w-0 flex-col gap-7 lg:sticky lg:top-24 lg:self-start" aria-live="polite">
+      <div ref={answer} tabIndex={-1} aria-label="Verdict" role="group" className="flex min-w-0 scroll-mt-24 flex-col gap-7 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">
         {verdict ? (
           <>
             {verdict.verdict.ok
@@ -172,10 +184,13 @@ function Keep({ lab }: { lab: Lab }) {
   const belief = beliefById[lab.belief];
   const right = Number(choice) === lab.question.answer;
   const { why } = lab;
+  const done = useProgress().labs;
+  const family = labs.filter((one) => one.belief === lab.belief);
+  const left = family.filter((one) => !done[one.id]?.repaired);
   return (
     <div className="flex flex-col gap-16">
       <div className="grid grid-cols-1 gap-x-16 gap-y-10 lg:grid-cols-2">
-        <section className="flex flex-col gap-3"><h2 className="type-heading">What the code believed</h2><p className="type-body measure"><Prose>{why.cause}</Prose></p></section>
+        <section className="flex flex-col gap-3"><h2 data-arrive className="type-heading">What the code believed</h2><p className="type-body measure"><Prose>{why.cause}</Prose></p></section>
         <section className="flex flex-col gap-3"><h2 className="type-heading">Why the repair holds</h2><p className="type-body measure"><Prose>{why.cure}</Prose></p></section>
         <section className="flex flex-col gap-3"><h2 className="type-heading">Repairs that only look right</h2><ul className="flex flex-col gap-3">{why.traps.map((trap) => <li key={trap} className="type-body measure flex gap-3"><X aria-hidden="true" className="mt-1 size-4 shrink-0 text-destructive-text" /><span><Prose>{trap}</Prose></span></li>)}</ul></section>
         <section className="flex flex-col gap-3"><h2 className="type-heading">Where you'll meet it again</h2><ul className="flex flex-col gap-3">{why.elsewhere.map((place) => <li key={place} className="type-body measure flex gap-3"><ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" /><span><Prose>{place}</Prose></span></li>)}</ul></section>
@@ -191,7 +206,12 @@ function Keep({ lab }: { lab: Lab }) {
         <div className="flex flex-col gap-2"><h2 className="type-label">Read more</h2><ul className="flex flex-col gap-1.5">{why.more.map((one) => <li key={one.url}><a className="link type-body" href={one.url} target="_blank" rel="noreferrer">{one.title}</a></li>)}</ul></div>
         {next ? <ButtonLink size="lg" href={`#/labs/${next.id}`}>Next: {next.title} <ArrowRight /></ButtonLink> : <ButtonLink size="lg" href="#/incident">Next: a real morning <ArrowRight /></ButtonLink>}
       </div>
-      <p className="type-small text-muted-foreground">This lab belongs to the belief “{belief.says}” {belief.truth}</p>
+      <section className="flex flex-col gap-3 border-separator border-t pt-10">
+        <p className="type-small text-muted-foreground">{left.length === 0 ? "You have taken this belief apart" : `${family.length - left.length} of ${family.length} labs about this belief are repaired`}</p>
+        <p className={`type-title max-w-[26ch] ${left.length === 0 ? "line-through decoration-2 decoration-muted-foreground" : ""}`}>“{belief.says}”</p>
+        <p className="type-lead measure">{belief.truth}</p>
+        <p className="type-body text-muted-foreground">{left.length > 0 && <>Still open: {left.map((one, i) => <span key={one.id}>{i > 0 && ", "}<a className="link" href={`#/labs/${one.id}`}>{one.title}</a></span>)}. </>}<a className="link" href="#/drills">Look for it in pull requests</a>.</p>
+      </section>
     </div>
   );
 }

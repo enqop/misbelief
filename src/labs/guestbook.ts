@@ -8,9 +8,11 @@ const shows = (name: string, site: string, message: string) => (code: Code) => {
   const text = textOf(root);
   if (!text.includes(name)) return `The name ${name} is shown wrong: ${text.slice(0, 80)}`;
   if (!text.includes(message)) return `The message is shown wrong. A reader sees: ${text.slice(0, 80)}`;
-  if (site && !all(root).some((element) => element.tag === "a" && element.attributes.href === site)) return `The link to ${site} is missing or changed.`;
+  if (site && !all(root).some((element) => element.tag === "a" && same(element.attributes.href, site))) return `The link to ${site} is missing or changed.`;
   return undefined;
 };
+/** new URL(…).href adds a slash and encodes some letters. It is still the same address. */
+const same = (a: string | undefined, b: string) => { try { return new URL(a ?? "").href === new URL(b).href; } catch { return false; } };
 const inert = (name: string, site: string, message: string) => (code: Code) => {
   const [first] = scripts(parseHtml(page(code, name, site, message)));
   return first ? `The reader's browser runs ${first.code.trim().slice(0, 40)}, from ${first.where}.` : undefined;
@@ -63,6 +65,8 @@ export const guestbook: Lab = {
     { name: "A script element in capitals", side: "attack", run: inert("x", "https://x.example", "<ScRiPt>steal()</ScRiPt>") },
     { name: "A picture that fails to load, in the name", side: "attack", run: inert("<img src=x onerror=steal()>", "https://x.example", "hi") },
     { name: "A quote that ends the link's attribute", side: "attack", hidden: true, run: inert("x", 'https://x.example" onmouseover="steal()', "hi") },
+    { name: "A single quote, in case the link uses those", side: "attack", hidden: true, run: inert("x", "https://x.example/' onmouseover='steal()", "hi") },
+    { name: "A space, in case the link has no quotes at all", side: "attack", hidden: true, run: inert("x", "https://x.example/ onmouseover=steal()", "hi") },
     { name: "A link that is code", side: "attack", hidden: true, run: inert("x", "javascript:steal()", "hi") },
     { name: "A link that is code, with a tab inside the word", side: "attack", hidden: true, run: inert("x", " java\tscript:steal()", "hi") },
     { name: "A filter that removes a word puts one together", side: "attack", hidden: true, run: inert("x", "https://x.example", "<scr<script>ipt>steal()</script>") },
@@ -109,7 +113,7 @@ function render(entry) {
     traps: [
       "Removing dangerous words. Taking <script> out of <scr<script>ipt> puts one together.",
       "Encoding when you save. The database then holds HTML, and the app, the email and the export show &amp;lt;.",
-      "Trusting the framework everywhere. React encodes text and attributes, but it will render dangerouslySetInnerHTML as given.",
+      "Trusting the framework everywhere. React encodes text and attributes, but it renders dangerouslySetInnerHTML as given, and only refuses javascript: links since version 19.",
     ],
     elsewhere: ["If guests may use bold and links, encoding is too strict. Use a sanitizer such as DOMPurify, which rebuilds the HTML from a list of what is allowed.", "A Content-Security-Policy header is the second lock: the browser refuses scripts you didn't name, even when one slips in.", "The same thing happens when a chat assistant's answer is rendered as Markdown."],
     more: [
@@ -118,9 +122,9 @@ function render(entry) {
     ],
   },
   question: {
-    ask: "Your encoder is perfect for text between tags. Where does it still leave a hole?",
+    ask: "Your encoder turns & < > \" and ' into entities. Where does that still leave a hole?",
     options: ["In <h1> instead of <p>", "In an attribute with quotes around it", "Inside a <script> block, such as let name = '…'", "In the page's <title>"],
     answer: 2,
-    because: "Inside a script the browser doesn't decode entities. The value lands in JavaScript, which has its own rules for quotes, backslashes and line ends. Put data into a data- attribute or a JSON block and read it from there, so that it never becomes part of the code.",
+    because: "Inside a script the browser doesn't decode entities. The value lands in JavaScript, which has its own rules for quotes, backslashes and line ends. Put data into a quoted data- attribute, or into a JSON block in which every < is written as \\u003c, and read it from there. Then it never becomes part of the code.",
   },
 };

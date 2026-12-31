@@ -50,13 +50,16 @@ export const certificate: Lab = {
     steps.push({ kind: "text", title: "The app decides", text: trusted ? "trust" : "hang up" });
     if (!trusted) return { steps, won: false, say: "The app hangs up. Li sees an error, and you see nothing." };
     steps.push({ kind: "hop", title: "The app sends the PIN, encrypted for you", from: "Li's phone", to: "Your router", text: "PIN 4417" }, { kind: "hop", title: "You pass it on, and nobody notices", from: "Your router", to: "bank.example", text: "PIN 4417" });
-    return { steps, won: true, say: "Li's PIN is yours. The lock icon was closed the whole time. The connection was private, between Li and you." };
+    return { steps, won: true, say: "Li's PIN is yours. The app showed no warning the whole time. The connection was private, between Li and you." };
   },
   cases: [
     { name: "The bank's real certificate", side: "user", run: (code) => (ask(code, real) ? undefined : "The app no longer talks to the bank.") },
     { name: "The bank's real certificate, for app.bank.example", side: "user", run: (code) => (ask(code, real, "app.bank.example") ? undefined : "The app no longer talks to app.bank.example, though *.bank.example covers it.") },
     { name: "One you signed yourself, with the bank's name", side: "attack", run: refused({ ...real, issuer: "Quay Root CA", signedBy: "you" }, "The app trusts a certificate that you signed on your laptop.") },
     { name: "A genuine certificate for evil.example", side: "attack", run: refused(evil, "The app wanted bank.example and was happy with evil.example.") },
+    { name: "An authority nobody has heard of", side: "attack", hidden: true, run: refused({ ...real, issuer: "Mallory's Honest CA", signedBy: "Mallory's Honest CA" }, "The app trusts an authority that isn't on the phone's list. Anyone can found one.") },
+    { name: "A colleague's certificate, for www.bank.example", side: "attack", hidden: true, run: refused({ ...real, names: ["www.bank.example"] }, "The app wanted app.bank.example, and was happy with www.bank.example.", "app.bank.example") },
+    { name: "Only *.bank.example, for bank.example itself", side: "attack", hidden: true, run: refused({ ...real, names: ["*.bank.example"] }, "A star stands for exactly one word. *.bank.example doesn't cover bank.example.") },
     { name: "One that ran out last year", side: "attack", hidden: true, run: refused({ ...real, from: "2026-01-01", until: "2026-04-01" }, "The app accepts a certificate from last year. Its key may have been stolen since.") },
     { name: "bank.example.evil.example", side: "attack", hidden: true, run: refused({ ...evil, names: ["bank.example.evil.example"] }, "The app looked for the bank's name anywhere in the certificate's name.") },
     { name: "notbank.example, for *.bank.example", side: "attack", hidden: true, run: refused(real, "The app compares only the end of the name, without the dot.", "notbank.example") },
@@ -78,14 +81,14 @@ export const certificate: Lab = {
   why: {
     cause: "The app believed that an encrypted connection is a safe one. Encryption keeps out everyone except the one at the other end. If you don't check who that is, you have a private talk with a stranger.",
     cure: "The certificate ties a name to a key, and an authority you already trust vouches for it. All three parts have to hold: the signature, the name you wanted, and the date.",
-    traps: ["Switching the check off for a test server. Those lines travel. Give the test server a certificate of its own instead.", "Checking the signature but not the name. Everyone can get a genuine certificate, for their own name.", "Writing this yourself. In a product, use the platform's TLS and don't touch its settings."],
+    traps: ["Switching the check off for a test server. Those lines travel. Give the test server a certificate of its own instead.", "Checking the signature but not the name. Everyone can get a genuine certificate, for their own name.", "Thinking that this is all. Real checks also follow a chain of authorities, look whether a certificate was revoked, and treat names in capitals like others.", "Writing this yourself. In a product, use the platform's TLS and don't touch its settings."],
     elsewhere: ["Look for verify=False, InsecureSkipVerify, rejectUnauthorized: false and curl -k in your own code. Each is this lab.", "SSH asks the same question once, the first time: \"are you sure you want to continue connecting?\"", "The question \"who is at the other end?\" is also what passkeys answer, in the other direction."],
     more: [{ title: "The Illustrated TLS 1.3 Connection", url: "https://tls13.xargs.org/" }, { title: "Georgiev et al.: The most dangerous code in the world", url: "https://www.cs.utexas.edu/~shmat/shmat_ccs12.pdf" }],
   },
   question: {
-    ask: "A phishing page at bank-login.example shows a closed lock in the browser. What does the lock tell you?",
+    ask: "A phishing page at bank-login.example opens with https and without a warning. What does that tell you?",
     options: ["That the page belongs to the bank", "That someone reviewed the page", "That you are talking privately with whoever owns bank-login.example", "That the page has no malware"],
     answer: 2,
-    because: "The lock is an answer to \"is this really bank-login.example?\", and it is. It says nothing about whether that is the name you wanted. That is why password managers and passkeys help: they compare the name, and they never get tired.",
+    because: "The missing warning is an answer to \"is this really bank-login.example?\", and it is. It says nothing about whether that is the name you wanted. That is why password managers and passkeys help: they compare the name, and they never get tired.",
   },
 };

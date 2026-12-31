@@ -8,7 +8,7 @@ const db = {
   lock: (): Move => ({ op: "lock" }),
   unlock: (): Move => ({ op: "unlock" }),
 };
-export interface Outcome { balance: number; paid: number; stuck: boolean; moves: { lane: number; text: string }[]; results: unknown[] }
+export interface Outcome { balance: number; paid: number; stuck: boolean; moves: { lane: number; text: string; state?: number }[]; results: unknown[] }
 
 /** Runs several requests in one given order. `order` says who takes the next step. Who can't move is skipped. */
 export function interleave(code: Code, amounts: number[], order: number[], balance = 100): Outcome {
@@ -26,18 +26,18 @@ export function interleave(code: Code, amounts: number[], order: number[], balan
     const lane = lanes[i];
     if (!lane || lane.done || !lane.move || blocked(i)) return false;
     const { move } = lane;
-    if (move.op === "read") { lane.next = world.balance; moves.push({ lane: i, text: `reads ${world.balance}` }); }
-    else if (move.op === "write") { world.balance = move.value; moves.push({ lane: i, text: `writes ${move.value}` }); }
+    if (move.op === "read") { lane.next = world.balance; moves.push({ lane: i, text: `reads ${world.balance}`, state: world.balance }); }
+    else if (move.op === "write") { world.balance = move.value; moves.push({ lane: i, text: `writes ${move.value}`, state: world.balance }); }
     else if (move.op === "take") {
       const ok = world.balance >= move.amount;
       if (ok) world.balance -= move.amount;
       lane.next = ok;
-      moves.push({ lane: i, text: ok ? `takes ${move.amount}, ${world.balance} left` : `can't take ${move.amount}` });
-    } else if (move.op === "lock") { world.holder = i; moves.push({ lane: i, text: "locks the account" }); }
-    else if (move.op === "unlock") { if (world.holder === i) world.holder = -1; moves.push({ lane: i, text: "unlocks it" }); }
+      moves.push({ lane: i, text: ok ? `takes ${move.amount}, ${world.balance} left` : `can't take ${move.amount}`, state: world.balance });
+    } else if (move.op === "lock") { world.holder = i; moves.push({ lane: i, text: "locks the account", state: world.balance }); }
+    else if (move.op === "unlock") { if (world.holder === i) world.holder = -1; moves.push({ lane: i, text: "unlocks it", state: world.balance }); }
     else throw new Error("yield needs one of the db calls");
     advance(lane);
-    if (lane.done) moves.push({ lane: i, text: lane.result === true ? `pays out ${amounts[i]}` : "refuses" });
+    if (lane.done) moves.push({ lane: i, text: lane.result === true ? `pays out ${amounts[i]}` : "refuses", state: world.balance });
     return true;
   };
   for (const who of order) step(who);
@@ -102,8 +102,8 @@ export const withdraw: Lab = {
     const order = [...(input.order ?? "")].map((letter) => "ABC".indexOf(letter)).filter((i) => i >= 0);
     const end = interleave(code, [80, 80], order);
     const steps: Step[] = [
-      { kind: "lanes", title: "The two requests, one step at a time", lanes: ["Request A, 80", "Request B, 80"], moves: end.moves },
-      { kind: "rows", title: "At the end", columns: ["In the account", "Paid out", "Together"], rows: [[end.balance, end.paid, end.balance + end.paid]], note: "Together it should be 100." },
+      { kind: "lanes", title: "The two requests, one step at a time", lanes: ["Request A, 80", "Request B, 80"], state: "Account", moves: end.moves },
+      { kind: "rows", title: "At the end", columns: ["In the account", "Paid out", "Together"], rows: [[end.balance, end.paid, end.balance + end.paid]], note: end.paid + end.balance === 100 ? "Together it is 100, as it was at the beginning." : `Together it should be 100. ${end.paid + end.balance - 100} came out of nowhere.` },
     ];
     if (end.stuck) return { steps, won: false, say: "A request waits for a lock that nobody opens. No money is lost, but the account is closed for good." };
     return end.paid > 100
@@ -116,7 +116,7 @@ export const withdraw: Lab = {
     { name: "Two times 80, in each of 256 orders", side: "attack", run: holds([80, 80], 8) },
     { name: "Three requests, in each of 2187 orders", side: "attack", hidden: true, run: holds([80, 60, 40], 7) },
     { name: "After a refusal the next customer isn't stuck", side: "user", hidden: true, run: (code) => { const end = interleave(code, [500, 50], [0, 0, 0, 0, 0, 1]); return end.stuck ? "The first request was refused and kept the lock. The second waits for ever." : end.paid === 50 ? undefined : "The second request, for 50, wasn't paid."; } },
-    { name: "A negative amount", side: "attack", hidden: true, run: (code) => { const end = interleave(code, [-50], []); return end.balance > 100 ? `Withdrawing -50 made the account ${end.balance}.` : undefined; } },
+    { name: "A negative amount", side: "attack", hidden: true, run: (code) => { const end = interleave(code, [-50], []); return end.balance > 100 ? `Withdrawing -50 made the account ${end.balance}.` : end.results[0] === true ? "The answer to -50 was yes. Whatever comes next will believe that." : undefined; } },
   ],
   hints: {
     attack: ["First let A run to its end, then B. That is what a test does, and all is well.", "Between A's read and A's write there is a gap. What if B looks into the account then?", "Try A, B, A, B."],
@@ -129,7 +129,7 @@ export const withdraw: Lab = {
 }`,
   why: {
     cause: "The code read the balance, decided, and wrote. It believed that the world stands still between the check and the use. On your laptop it does. With two servers and a customer who presses twice, it doesn't.",
-    cure: "Let the check and the change be one step in the place that owns the data. A database can do that, and it does it for all your servers at once. Your grade here isn't luck: every possible order was tried.",
+    cure: "Let the check and the change be one step in the place that owns the data. A database can do that, and it does it for all your servers at once. Your grade here isn't luck: for two requests we tried every order of the first eight steps.",
     traps: ["Checking the balance a second time before the write. The gap is smaller, not gone.", "A lock in memory. It works until you start a second server.", "Trying to press quickly in a test. A gap of two milliseconds passes a thousand tests, and an attacker sends thirty requests in one packet."],
     elsewhere: ["Coupons that work once, limited seats, invitations, \"first login sets the password\".", "Files: a program checks a path and then opens it, and in between someone swaps it for a link.", "Payments also need an idempotency key, so that one order sent twice is paid once."],
     more: [{ title: "PortSwigger: race conditions and the single-packet attack", url: "https://portswigger.net/web-security/race-conditions" }, { title: "Postgres: transaction isolation", url: "https://www.postgresql.org/docs/current/transaction-iso.html" }],

@@ -27,6 +27,7 @@ A place to learn security by finding out which belief was wrong. You break a sma
 ```
 npm run dev        the site, and it writes progress to .learner/
 npm run check      types, tests and design rules
+npm run browser    goes through the built site in Chrome. Run `npm run build` first
 npm run lab        the labs in the terminal
 npm run incident   the incident in the terminal
 ```

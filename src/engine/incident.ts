@@ -29,6 +29,8 @@ export interface Incident {
   retake: number | null;
   resteal: number | null;
   ip: string;
+  /** They hold a key that you made after the alarm, and nobody knows yet. */
+  again: boolean;
   closed: boolean;
 }
 
@@ -92,7 +94,7 @@ export function begin(): Incident {
     holds: { deploy: true, backup: true, session: true, laptop: true },
     blocked: [], shopOff: false, tables: history(),
     log: [{ at: START, who: "harbor", text: "Alarm: ci-deploy read 40,000 records from harbor-customers. It has never read that bucket before." }],
-    secret: [], nextRead: START + 12, retake: null, resteal: null, ip: ATTACKER, closed: false,
+    secret: [], nextRead: START + 12, retake: null, resteal: null, ip: ATTACKER, again: false, closed: false,
   };
 }
 
@@ -116,6 +118,7 @@ export function pass(state: Incident, minutes: number): Incident {
       if (next.holds.session) {
         next.retake = null;
         next.holds.deploy = true;
+        next.again = true;
         next.tables.code?.push({ time: stamp(2, next.now), who: "noor", action: "read secret CI_DEPLOY", repo: "harbor/deploy", ip: next.ip });
         tell("Noor's code token still works. They read the new deploy key from the same place as the old one.");
       } else if (!next.holds.laptop) next.retake = null;
@@ -131,6 +134,10 @@ export function pass(state: Incident, minutes: number): Incident {
         next.lost += PER_READ;
         next.tables.cloud?.push({ time: stamp(2, next.now), who, action: "GetObject", target: "harbor-customers", ip: next.ip, records: PER_READ });
         tell(`${PER_READ.toLocaleString("en")} more records, with the key of ${who}.`);
+        if (who === "ci-deploy" && next.again) {
+          next.again = false;
+          next.log.push({ at: next.now, who: "harbor", text: "Alarm: ci-deploy is reading customer data again, with the key you made a few minutes ago." });
+        }
         if (who === "backup-svc" && !next.log.some((entry) => entry.text.includes("backup-svc read")))
           next.log.push({ at: next.now, who: "harbor", text: "Alarm: backup-svc read 40,000 records from harbor-customers." });
       }
@@ -187,20 +194,41 @@ export function act(state: Incident, move: Move): Incident {
   return pass(next, 4);
 }
 
-export interface Report { contained: boolean; open: Hold[]; stars: number; ending: string }
+export interface Report { contained: boolean; open: Hold[]; stars: number; ending: string; goals: { name: string; reached: boolean }[]; /** The morning at its end. If something was left open, it goes on until noon. */ end: Incident }
+/** Lost records and a closed shop both hurt. A quarter of an hour without a shop weighs as much as 40,000 records. */
+const harm = (state: Incident) => state.lost / PER_READ + state.outage / 15;
 export function report(state: Incident, cause: string): Report {
   const open = (Object.keys(state.holds) as Hold[]).filter((hold) => state.holds[hold]);
   const contained = open.length === 0;
   const right = cause === "challenge";
-  const quick = state.lost <= PER_READ * 5;
   const names: Record<Hold, string> = { deploy: "the deploy key", backup: "the key they made for backup-svc", session: "Noor's code token", laptop: "the program on Noor's laptop" };
+  const end = contained ? state : pass(state, END - state.now);
+  const goals = [
+    { name: "Nothing is left for them to come back with", reached: contained },
+    { name: "You know how it began", reached: right },
+    { name: "Little was lost, counting records and the closed shop together", reached: contained && harm(state) <= 7 },
+  ];
   return {
-    contained, open, stars: (contained ? 1 : 0) + (contained && right ? 1 : 0) + (contained && quick && state.outage <= 30 ? 1 : 0),
+    contained, open, goals, end, stars: goals.filter((goal) => goal.reached).length,
     ending: contained
       ? "Nothing is left for them to come back with. You can tell your customers what happened, and when it ended."
-      : `You told everyone that it was over. On Thursday night they came back with ${open.map((hold) => names[hold]).join(" and ")}, and this time they were quiet.`,
+      : `You told everyone that it was over. ${end.lost > state.lost ? `By noon they had copied ${(end.lost - state.lost).toLocaleString("en")} more records, and on` : "On"} Thursday night they came back with ${open.map((hold) => names[hold]).join(" and ")}, and this time they were quiet.`,
   };
 }
+/** What both sides did, in order. The same act again and again becomes one entry. */
+export function story(end: Incident): (Entry & { until?: number; times: number })[] {
+  const told: (Entry & { until?: number; times: number })[] = [];
+  for (const entry of [...end.log, ...end.secret].sort((a, b) => a.at - b.at)) {
+    const last = told.at(-1);
+    if (last && last.who === "attacker" && last.who === entry.who && last.text === entry.text) { last.until = entry.at; last.times++; }
+    else told.push({ ...entry, times: 1 });
+  }
+  return told;
+}
+/** Addresses are only offered once they have shown up in the logs. */
+export const targetsNow = (state: Incident, kind: ActionKind) => targets[kind].filter((one) => one !== SECOND || state.tables.cloud?.some((row) => row.ip === SECOND));
+/** Plays a morning again from what was done in it. */
+export const replay = (did: (Move | number)[]) => did.reduce<Incident>((state, one) => (state.now >= END ? state : typeof one === "number" ? pass(state, one) : act(state, one)), begin());
 export const causes = [
   { value: "password", label: "Someone guessed Noor's password" },
   { value: "shop", label: "A hole in the web shop" },

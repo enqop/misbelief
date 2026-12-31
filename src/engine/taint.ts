@@ -1,3 +1,6 @@
+/** Matching pieces takes much longer with each letter, and nobody reads a mark in a text this long. */
+const LONGEST = 1000;
+
 /** Finds the bytes in `text` that came from an attacker.
  *
  * The learner's code is ordinary JavaScript, so strings don't remember where they came from.
@@ -16,7 +19,7 @@ export function hostileMask(text: string, inputs: string[]): boolean[] {
         mask.fill(true, at, at + input.length);
         at = text.indexOf(input, at + input.length);
       }
-    } else if (input.length > 3) markPieces(text, input, mask);
+    } else if (input.length > 3 && input.length <= LONGEST) markPieces(text, input, mask);
   }
   return mask;
 }

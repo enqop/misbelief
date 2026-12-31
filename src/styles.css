@@ -11,10 +11,22 @@
   text-underline-offset: 0.25em;
   box-decoration-break: clone;
 }
+/* Written, and never read by the system. */
+@utility unread {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
 @utility code-text {
   font-family: var(--font-code);
   font-size: 0.8125rem;
   line-height: 1.65;
+}
+
+/* Phones zoom into a field with small letters, and the page then stays zoomed. */
+@media (pointer: coarse) {
+  .editor .code-text {
+    font-size: 1rem;
+  }
 }
 
 /* The branches of a tree. */

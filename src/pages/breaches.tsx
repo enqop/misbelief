@@ -1,9 +1,12 @@
-import { Alert, Badge, Button, RadioGroup } from "@enqop/livery";
-import { ArrowLeft, Play } from "lucide-react";
+import { Alert, Badge, Button, Field, RadioGroup, Select } from "@enqop/livery";
+import { ArrowLeft, ArrowRight, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { beliefById } from "../content/beliefs.ts";
 import { type Breach, breaches } from "../content/breaches.ts";
+import { labs } from "../labs/index.ts";
 import { save, useProgress } from "../lib/progress.ts";
+
+const labOf = (id: string) => labs.find((lab) => lab.belief === id)?.id;
 
 export function BreachesPage() {
   const progress = useProgress();
@@ -31,6 +34,8 @@ export function BreachesPage() {
 
 export function BreachPage({ breach }: { breach: Breach }) {
   const [choice, setChoice] = useState("");
+  const [guess, setGuess] = useState<string | null>(null);
+  const next = breaches[(breaches.indexOf(breach) + 1) % breaches.length] as Breach;
   const [run, setRun] = useState<{ control: number; at: number }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const control = run ? breach.controls[run.control] : undefined;
@@ -67,27 +72,29 @@ export function BreachPage({ breach }: { breach: Breach }) {
               const prevented = run !== undefined && i >= last && over;
               return (
                 <li key={moment.text} className={`relative flex gap-5 pb-8 last:pb-0 transition-opacity duration-(--duration-slow) ${waiting && !prevented ? "opacity-0" : ""}`}>
-                  {i < breach.moments.length - 1 && <span aria-hidden="true" className="absolute start-[0.40625rem] top-6 bottom-0 w-px bg-separator" />}
-                  <span aria-hidden="true" className={`mt-1.5 size-3.5 shrink-0 rounded-full ${prevented ? "border-2 border-input" : run ? "bg-destructive" : "bg-foreground"}`} />
+                  {i < breach.moments.length - 1 && <span aria-hidden="true" className="absolute start-[0.84375rem] top-8 bottom-0 w-px bg-separator" />}
+                  <span className={`type-caption grid size-7 shrink-0 place-items-center rounded-full font-bold ${prevented ? "text-muted-foreground outline outline-input" : run ? "bg-destructive-soft text-destructive-text" : "bg-secondary"}`}>{i + 1}</span>
                   <div className={`flex flex-col gap-1 ${prevented ? "text-muted-foreground" : ""}`}>
                     <span className="type-small text-muted-foreground">{moment.when}{prevented && <strong> · doesn't happen</strong>}</span>
                     <p className={`type-body measure ${prevented ? "line-through decoration-muted-foreground/60" : ""}`}>{moment.text}</p>
-                    {moment.belief && !prevented && <p className="type-small text-muted-foreground">“{beliefById[moment.belief].says}”</p>}
+                    {moment.belief && !prevented && <p className="type-small text-muted-foreground"><a className="link" href={`#/labs/${labOf(moment.belief)}`}>“{beliefById[moment.belief].says}”</a></p>}
                   </div>
                 </li>
               );
             })}
           </ol>
           {over && (
-            <div className="border-separator border-t pt-6"><h2 className="type-heading">What to keep</h2><p className="type-body measure mt-2">{breach.lesson}</p></div>
+            <div className="border-separator border-t pt-6"><h2 className="type-heading">What to keep</h2><p className="type-body measure mt-2">{breach.lesson}</p><p className="type-body mt-5"><a className="link inline-flex items-center gap-1.5" href={`#/breaches/${next.id}`}>Next: {next.name}, {next.year} <ArrowRight aria-hidden="true" className="size-4" /></a></p></div>
           )}
         </section>
         <section className="flex flex-col gap-6 lg:sticky lg:top-24 lg:self-start">
-          <RadioGroup variant="card" label={<span className="type-heading">You may change one thing</span>} value={choice} onValueChange={(value) => { setChoice(value); setRun(undefined); }}
+          <RadioGroup variant="card" label={<span className="type-heading">You may change one thing</span>} value={choice} onValueChange={(value) => { setChoice(value); setGuess(null); setRun(undefined); }}
             items={breach.controls.map((one, i) => ({ value: String(i), label: one.name }))} />
-          <Button disabled={choice === ""} onClick={start} className="self-start"><Play /> Let it happen again</Button>
+          {choice !== "" && <Field label="How far do they get now?"><Select value={guess} onValueChange={(value) => { setGuess(value); setRun(undefined); }} placeholder="Say it before you see it"
+            items={[...breach.moments.map((moment, i) => ({ value: String(i), label: i === 0 ? "It doesn't begin" : `It stops before ${i + 1}, ${moment.when}` })), { value: "all", label: "It goes the same way" }]} /></Field>}
+          <Button disabled={choice === "" || guess === null} onClick={start} className="self-start"><Play /> Let it happen again</Button>
           <div aria-live="polite">
-            {over && control && <Alert tone={control.stops === null ? "warning" : "success"} title={control.stops === null ? "It goes the same way" : control.stops === 0 ? "It doesn't begin" : `It ends before "${breach.moments[control.stops]?.when.toLowerCase()}"`}>{control.because}</Alert>}
+            {over && control && <Alert tone={control.stops === null ? "warning" : "success"} title={control.stops === null ? "It goes the same way" : control.stops === 0 ? "It doesn't begin" : `It stops before step ${control.stops + 1} of ${breach.moments.length}`}>{guess === (control.stops === null ? "all" : String(control.stops)) ? "You said so. " : "You expected something else. "}{control.because}</Alert>}
           </div>
           <div className="flex flex-col gap-2">
             <h3 className="type-label">Where this comes from</h3>

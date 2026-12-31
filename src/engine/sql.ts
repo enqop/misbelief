@@ -10,7 +10,7 @@ export class SqlError extends Error {}
 
 interface Token { type: "word" | "text" | "number" | "mark" | "param"; value: string; start: number; end: number }
 
-export function tokenize(source: string): Token[] {
+export function tokenize(source: string, comments: [number, number][] = []): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   while (i < source.length) {
@@ -19,6 +19,7 @@ export function tokenize(source: string): Token[] {
     if (/\s/.test(c)) { i++; continue; }
     if (source.startsWith("--", i)) {
       while (i < source.length && source[i] !== "\n") i++;
+      comments.push([start, i]);
       continue;
     }
     if (source.startsWith("/*", i)) {
@@ -49,6 +50,12 @@ export function tokenize(source: string): Token[] {
       tokens.push({ type: "word", value: source.slice(start, i), start, end: i });
       continue;
     }
+    if (c === "$" && /[1-9]/.test(source[i + 1] ?? "")) {
+      i++;
+      while (/[0-9]/.test(source[i] ?? "")) i++;
+      tokens.push({ type: "param", value: source.slice(start + 1, i), start, end: i });
+      continue;
+    }
     if (c === "?") { i++; tokens.push({ type: "param", value: "?", start, end: i }); continue; }
     const two = source.slice(i, i + 2);
     const mark = ["<=", ">=", "<>", "!=", "||"].includes(two) ? two : c;
@@ -70,6 +77,7 @@ type Expr =
   | { op: "and" | "or" | "=" | "<>" | "<" | ">" | "<=" | ">=" | "like" | "+" | "-" | "||"; args: Expr[]; start: number; end: number };
 
 interface Select {
+  distinct: boolean;
   columns: { expr: Expr; name: string }[];
   table?: { name: string; start: number; end: number };
   where?: Expr;
@@ -80,13 +88,14 @@ interface Select {
   start: number;
   end: number;
 }
-export interface Query { parts: Select[]; source: string }
+export interface Query { parts: Select[]; /** For each UNION: was it UNION ALL? */ all: boolean[]; source: string; /** A comment after the last word: what somebody wrote and nobody reads. */ unread?: [number, number] | undefined }
 
 const AGGREGATES = ["count", "sum", "min", "max", "avg"];
-const RESERVED = new Set("select from where group by having order limit union all and or not like in is null as distinct asc desc".split(" "));
+const RESERVED = new Set("select from where group by having order limit union all and or not like in between is null as distinct asc desc".split(" "));
 
 export function parse(source: string, params: Cell[] = []): Query {
-  const tokens = tokenize(source);
+  const comments: [number, number][] = [];
+  const tokens = tokenize(source, comments);
   let at = 0;
   let used = 0;
   const peek = () => tokens[at];
@@ -111,8 +120,9 @@ export function parse(source: string, params: Cell[] = []): Query {
     if (token.type === "number") { at++; return { op: "value", value: Number(token.value), start, end }; }
     if (token.type === "param") {
       at++;
-      if (used >= params.length) throw new SqlError("There are more ? in the query than values");
-      return { op: "value", value: params[used++] as Cell, start, end, param: true };
+      const which = token.value === "?" ? used++ : Number(token.value) - 1;
+      if (which >= params.length) throw new SqlError("There are more placeholders in the query than values");
+      return { op: "value", value: params[which] as Cell, start, end, param: true };
     }
     if (mark("*")) return { op: "star", start, end };
     if (mark("-")) {
@@ -164,11 +174,17 @@ export function parse(source: string, params: Cell[] = []): Query {
       need(word("null"), "null");
       return { op: "isnull", negate, args: [left], start: left.start, end: endOf() };
     }
-    const negate = isWord("not") && (isWord("like", tokens[at + 1]) || isWord("in", tokens[at + 1])) ? word("not") : false;
+    const negate = isWord("not") && (isWord("like", tokens[at + 1]) || isWord("in", tokens[at + 1]) || isWord("between", tokens[at + 1])) ? word("not") : false;
     let result: Expr | undefined;
     if (word("like")) {
       const right = sum();
       result = { op: "like", args: [left, right], start: left.start, end: right.end };
+    } else if (word("between")) {
+      const low = sum();
+      need(word("and"), "AND");
+      const high = sum();
+      const side = (op: ">=" | "<=", value: Expr): Expr => ({ op, args: [left, value], start: left.start, end: value.end });
+      result = { op: "and", args: [side(">=", low), side("<=", high)], start: left.start, end: high.end };
     } else if (word("in")) {
       need(mark("("), "(");
       const args = [left];
@@ -206,8 +222,8 @@ export function parse(source: string, params: Cell[] = []): Query {
   function select(): Select {
     const start = peek()?.start ?? 0;
     need(word("select"), "SELECT");
-    word("distinct");
-    const part: Select = { columns: [], group: [], order: [], start, end: start };
+    const distinct = word("distinct");
+    const part: Select = { distinct, columns: [], group: [], order: [], start, end: start };
     do {
       const expr = expression();
       let name = source.slice(expr.start, expr.end);
@@ -218,6 +234,7 @@ export function parse(source: string, params: Cell[] = []): Query {
       const token = peek();
       need(token?.type === "word", "the name of a table");
       at++;
+      if (isMark(",") || ["join", "inner", "left", "right", "cross"].some((name) => isWord(name))) throw new SqlError("This database has no JOIN. Ask one table at a time, and put what you find into the next question");
       part.table = { name: (token as Token).value, start: (token as Token).start, end: (token as Token).end };
     }
     if (word("where")) part.where = expression();
@@ -245,11 +262,12 @@ export function parse(source: string, params: Cell[] = []): Query {
   }
 
   const parts = [select()];
-  while (word("union")) { word("all"); parts.push(select()); }
+  const all: boolean[] = [];
+  while (word("union")) { all.push(word("all")); parts.push(select()); }
   mark(";");
   if (peek()) throw new SqlError(isWord("drop") || isWord("delete") || isWord("update") || isWord("insert") || isWord("select")
     ? "This connection runs one statement at a time" : `Didn't expect this ${near()}`);
-  return { parts, source };
+  return { parts, all, source, unread: comments.find(([start]) => start >= endOf()) };
 }
 
 const text = (value: Cell) => (value === null ? "" : String(value));
@@ -333,6 +351,11 @@ const aggregates = (expr: Expr): boolean =>
 
 export interface Result { columns: string[]; rows: Cell[][] }
 
+function once<T>(items: T[], cells: (item: T) => Cell[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => { const key = JSON.stringify(cells(item)); return !seen.has(key) && seen.add(key); });
+}
+
 function run(part: Select, tables: Tables): Result {
   let rows: Row[] = [{}];
   if (part.table) {
@@ -374,6 +397,7 @@ function run(part: Select, tables: Tables): Result {
       }
       return 0;
     });
+  if (part.distinct) out = once(out, (row) => row.cells);
   if (part.limit !== undefined) out = out.slice(0, part.limit);
   return { columns, rows: out.map((row) => row.cells) };
 }
@@ -381,10 +405,11 @@ function run(part: Select, tables: Tables): Result {
 export function execute(query: Query, tables: Tables): Result {
   const [first, ...rest] = query.parts.map((part) => run(part, tables));
   const result = first as Result;
-  for (const next of rest) {
+  for (const [i, next] of rest.entries()) {
     if (next.columns.length !== result.columns.length)
       throw new SqlError(`Both sides of a UNION need the same number of columns: ${result.columns.length} and ${next.columns.length}`);
     result.rows.push(...next.rows);
+    if (!query.all[i]) result.rows = once(result.rows, (row) => row);
   }
   return result;
 }
@@ -416,6 +441,8 @@ export function tree(query: Query): TreeNode {
       ...(part.where ? [{ label: "where", start: part.where.start, end: part.where.start, children: [show(part.where)] }] : []),
     ],
   }));
+  const rest = query.unread ? source.slice(...query.unread).replace(/^--\s*/, "").trim() : "";
+  if (query.unread && rest !== "") selects.at(-1)?.children.push({ label: rest, start: query.unread[0], end: query.unread[1], children: [], unread: true });
   return selects.length === 1 ? (selects[0] as TreeNode)
     : { label: "union: rows of all", start: selects[0]?.end ?? 0, end: selects[1]?.start ?? 0, children: selects };
 }

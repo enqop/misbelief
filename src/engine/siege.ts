@@ -9,8 +9,8 @@ export const places: Place[] = [
   { id: "internet", name: "Internet", x: 60, y: 260 },
   { id: "laptop", name: "Laptop", x: 270, y: 70 },
   { id: "vpn", name: "VPN", x: 270, y: 185 },
-  { id: "shop", name: "Web shop", x: 270, y: 320 },
-  { id: "assistant", name: "AI assistant", x: 270, y: 440 },
+  { id: "shop", name: "Web shop", x: 270, y: 300 },
+  { id: "assistant", name: "AI assistant", x: 270, y: 400 },
   { id: "network", name: "Office network", x: 510, y: 120 },
   { id: "repo", name: "Code", x: 510, y: 235 },
   { id: "build", name: "Build server", x: 510, y: 440 },
@@ -52,6 +52,15 @@ export const defences: Defence[] = [
   { id: "poster", name: "A yearly training video", price: 1, does: "People click a little less, for a few weeks.", adds: { mail: 1 } },
 ];
 
+/** Which of the bought defences make the cheapest way longer today, and which could be given back unnoticed. */
+export function worth(bought: string[]): { carries: Defence[]; idle: Defence[] } {
+  const now = cheapest(bought).effort;
+  const own = defences.filter((one) => bought.includes(one.id));
+  const carries = own.filter((one) => cheapest(bought.filter((id) => id !== one.id)).effort < now);
+  return { carries, idle: own.filter((one) => !carries.includes(one)) };
+}
+export const THEATRE = ["monthly", "firewall", "poster"];
+
 export interface Route { ways: Way[]; effort: number }
 export const effortOf = (way: Way, bought: string[]) => way.effort + defences.filter((one) => bought.includes(one.id)).reduce((sum, one) => sum + (one.adds[way.id] ?? 0), 0);
 
@@ -75,7 +84,7 @@ export function cheapest(bought: string[], from = "internet", to = "customers"):
 
 /** What the attacker can spend each year, and what you get to spend before it. */
 export const rounds = [
-  { year: 1, strength: 6, budget: 4, who: "Someone bored, with tools from a forum" },
+  { year: 1, strength: 5, budget: 4, who: "Someone bored, with tools from a forum" },
   { year: 2, strength: 8, budget: 4, who: "A gang that sells access" },
   { year: 3, strength: 10, budget: 4, who: "A ransomware crew with a help desk" },
   { year: 4, strength: 12, budget: 4, who: "Specialists, paid by someone" },

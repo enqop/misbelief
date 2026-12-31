@@ -7,16 +7,16 @@ interface Request { method: string; path: string; headers: Record<string, string
 interface Cookie { sameSite?: string }
 
 /** The part of a browser that matters here: which cookies go along, and what it says about the sender. */
-function browser(from: string, target: string, method: string, body: Record<string, string>, cookie: Cookie, topLevel: boolean): Request | null {
+function browser(from: string, target: string, method: string, body: Record<string, string>, cookie: Cookie, topLevel: boolean, sandbox = false): Request | null {
   const url = new URL(target, from);
   if (url.host !== "bank.example") return null;
   const page = new URL(from);
-  const sameSite = page.protocol === "https:" && (page.host === "bank.example" || page.host.endsWith(".bank.example"));
+  const sameSite = !sandbox && page.protocol === "https:" && (page.host === "bank.example" || page.host.endsWith(".bank.example"));
   const rule = String(cookie.sameSite ?? "None").toLowerCase();
   const sends = sameSite || rule === "none" || (rule === "lax" && topLevel && method === "GET");
   const headers: Record<string, string> = { host: "bank.example" };
-  headers["sec-fetch-site"] = page.host === "bank.example" ? "same-origin" : sameSite ? "same-site" : "cross-site";
-  if (method !== "GET") headers.origin = page.origin;
+  headers["sec-fetch-site"] = !sandbox && page.origin === BANK ? "same-origin" : sameSite ? "same-site" : "cross-site";
+  if (method !== "GET") headers.origin = sandbox ? "null" : page.origin;
   return {
     method, path: url.pathname, headers,
     cookies: sends ? { session: "li" } : {},
@@ -29,18 +29,18 @@ function bank() {
 }
 const cookieOf = (code: Code): Cookie => code.sessionCookie() ?? {};
 
-function visit(code: Code, from: string, html: string) {
+function visit(code: Code, from: string, html: string, sandbox = false) {
   const requests: Request[] = [];
   const world = bank();
   for (const element of all(parseHtml(html))) {
     if (element.tag === "img" && element.attributes.src) {
-      const request = browser(from, element.attributes.src, "GET", {}, cookieOf(code), false);
+      const request = browser(from, element.attributes.src, "GET", {}, cookieOf(code), false, sandbox);
       if (request) requests.push(request);
     }
     if (element.tag === "form") {
       const body = Object.fromEntries(all(element).filter((input) => input.tag === "input" && input.attributes.name).map((input) => [input.attributes.name as string, input.attributes.value ?? ""]));
       const method = (element.attributes.method ?? "get").toUpperCase();
-      const request = browser(from, element.attributes.action ?? "/", method, body, cookieOf(code), true);
+      const request = browser(from, element.attributes.action ?? "/", method, body, cookieOf(code), true, sandbox);
       if (request) requests.push(method === "GET" ? { ...request, body: { ...request.body, ...body } } : request);
     }
   }
@@ -49,8 +49,8 @@ function visit(code: Code, from: string, html: string) {
   });
   return { requests, answers, moved: world.moved };
 }
-const robbed = (from: string, html: string) => (code: Code) => {
-  const { moved } = visit(code, from, html);
+const robbed = (from: string, html: string, sandbox = false) => (code: Code) => {
+  const { moved } = visit(code, from, html, sandbox);
   return moved.length > 0 ? `Li only opened ${new URL(from).host}, and ${moved[0]?.amount} went to ${moved[0]?.to}.` : undefined;
 };
 const form = (method = "post", extra = "") => `<form method="${method}" action="${BANK}/transfer"><input name="to" value="mallory"><input name="amount" value="900">${extra}</form>`;
@@ -102,6 +102,9 @@ function transfer(request, bank) {
     { name: "A picture whose address is a transfer", side: "attack", run: robbed("https://free-prizes.example/", `<img src="${BANK}/transfer?to=mallory&amount=900">`) },
     { name: "A form that uses GET, which counts as following a link", side: "attack", hidden: true, run: robbed("https://free-prizes.example/", form("get")) },
     { name: "A page on a forgotten part of the bank's own domain", side: "attack", hidden: true, run: robbed("https://old-blog.bank.example/", form()) },
+    { name: "A picture on that forgotten part", side: "attack", hidden: true, run: robbed("https://old-blog.bank.example/", `<img src="${BANK}/transfer?to=mallory&amount=900">`) },
+    { name: "The bank's own name, but without https, on a café's Wi-Fi", side: "attack", hidden: true, run: robbed("http://bank.example/", form()) },
+    { name: "A form in a sandboxed frame, whose origin is the word null", side: "attack", hidden: true, run: robbed("https://free-prizes.example/", form(), true) },
     { name: "A domain that only begins like the bank's", side: "attack", hidden: true, run: robbed("https://bank.example.prizes.example/", form()) },
     { name: "Someone without a session", side: "attack", hidden: true, run: (code) => {
       const world = bank();
@@ -131,7 +134,7 @@ function transfer(request, bank) {
   why: {
     cause: "The bank believed that a request with Li's cookie is Li's wish. But the browser attaches the cookie to every request that goes to the bank, no matter which page started it. The bank has a helper with real rights, and the helper can't tell who gave the order. This is called a confused deputy.",
     cure: "Ask for proof that the order began on your own page: an exact match of the origin, or a token that only your page knows. SameSite cookies are the second lock, because they keep the cookie at home when another site calls.",
-    traps: ["Relying on SameSite alone. It counts old-blog.bank.example as the same site, so one weak subdomain opens the bank.", "Using startsWith on the origin. https://bank.example.prizes.example starts just like it.", "Changing something on a GET. Links, pictures and link previews all send GET."],
+    traps: ["Relying on SameSite alone. It counts old-blog.bank.example as the same site, so one weak subdomain opens the bank.", "Leaving SameSite out. Browsers fill it in differently, and Chrome's own default lets a form through in the first two minutes of a cookie's life. Write down what you want.", "Using startsWith on the origin. https://bank.example.prizes.example starts just like it.", "Changing something on a GET. Links, pictures and link previews all send GET."],
     elsewhere: ["Confused deputies are everywhere: a server that fetches an address for you, a build that runs a stranger's code with your secrets, an assistant that reads a stranger's mail.", "An API that only takes a bearer token in a header doesn't have this problem, because browsers don't add that by themselves."],
     more: [{ title: "OWASP: CSRF prevention", url: "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html" }, { title: "MDN: Sec-Fetch-Site", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Site" }],
   },

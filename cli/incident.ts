@@ -5,9 +5,10 @@
  *   npm run incident status
  *   npm run incident over challenge        say that it is over, and how it began */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { act, type ActionKind, begin, causes, clock, END, type Incident, pass, report, targets } from "../src/engine/incident.ts";
+import { act, type ActionKind, begin, causes, clock, END, type Incident, pass, report, story, targetsNow } from "../src/engine/incident.ts";
 import { execute, parse } from "../src/engine/sql.ts";
 
+const KINDS: ActionKind[] = ["key", "person", "laptop", "ip", "shop"];
 const folder = new URL("../.learner/", import.meta.url);
 const file = new URL("incident.json", folder);
 const stop = (text: string): never => { console.error(text); process.exit(2); };
@@ -21,7 +22,7 @@ const help = () => {
   console.log("Tables:");
   for (const [name, rows] of Object.entries(load().tables)) console.log(`  ${name}: ${Object.keys(rows[0] ?? {}).join(", ")}`);
   console.log("Acts, four minutes each:");
-  for (const [kind, names] of Object.entries(targets)) console.log(`  act ${kind} <${names.join(" | ")}>`);
+  for (const kind of KINDS) console.log(`  act ${kind} <${targetsNow(load(), kind).join(" | ")}>`);
   console.log("A search takes two minutes.");
 };
 
@@ -42,14 +43,15 @@ else if (command === "search") {
   const state = load();
   const [kind = "", target = kind === "shop" ? "everything" : ""] = rest;
   if (state.closed) stop("The morning is over. Say how it began: npm run incident over <cause>");
-  if (!Object.hasOwn(targets, kind) || !targets[kind as ActionKind].includes(target)) stop("There is no such act. See: npm run incident status");
+  if (!KINDS.includes(kind as ActionKind) || !targetsNow(state, kind as ActionKind).includes(target)) stop("There is no such act. See: npm run incident status");
   const next = act(state, { kind: kind as ActionKind, target });
   keep(next); tell(next, state.log.length);
 } else if (command === "over") {
   const state = load();
   if (!causes.some((one) => one.value === rest[0])) stop(`How did it begin?\n${causes.map((one) => `  over ${one.value}: ${one.label}`).join("\n")}`);
-  const { ending, stars } = report(state, rest[0] as string);
+  const { ending, goals, end } = report(state, rest[0] as string);
   console.log(`${ending}\n\nBoth sides of the morning:`);
-  for (const entry of [...state.log, ...state.secret].sort((a, b) => a.at - b.at)) console.log(`${clock(entry.at)}  ${entry.who.padEnd(8)}  ${entry.text}`);
-  console.log(`\n${stars} of 3: contained, the right cause, and few records lost with a short outage.`);
+  for (const entry of story(end)) console.log(`${clock(entry.at)}  ${entry.who.padEnd(8)}  ${entry.text}${entry.until ? ` (${entry.times} times, until ${clock(entry.until)})` : ""}`);
+  console.log("");
+  for (const goal of goals) console.log(`  ${goal.reached ? "ok" : "no"}  ${goal.name}`);
 } else stop("Commands: begin, status, search, act, over");

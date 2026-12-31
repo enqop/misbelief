@@ -5,7 +5,7 @@ const ROOM = 16;
 const HOME = [0x10, 0x40, 0x00, 0x00];
 const VAULT = "OPEN";
 function machine() {
-  const cells = new Uint8Array(32).fill(0);
+  const cells = new Uint8Array(32).fill(0xcc); // Whatever was there before.
   cells.set([1, 1, 1, 1], ROOM);
   cells.set(HOME, ROOM + 4);
   const writes: number[] = [];
@@ -31,10 +31,13 @@ const fits = (name: string) => (code: Code) => {
   return answer === true && !over && want.every((byte, i) => stored[i] === byte) && stored[want.length] === 0 ? undefined : `${name} is a fine name of ${want.length} bytes, and it isn't engraved correctly.`;
 };
 const stays = (name: string) => (code: Code) => {
-  const { over, home, crash } = run(code, name);
+  const { over, home, crash, answer, stored } = run(code, name);
   if (!home) return "The return address was overwritten. The program continues where the visitor wants.";
   if (over) return "A byte was written past the end of the name.";
-  return crash ? "The program crashed. A visitor can switch it off." : undefined;
+  if (crash) return "The program crashed. A visitor can switch it off.";
+  if (answer !== true) return undefined;
+  if (!stored.includes(0)) return "There is no zero at the end. Whoever reads this name reads on, into whatever lies behind it.";
+  return stored[0] === bytes(name)[0] ? undefined : "It says that the name was engraved, and nothing is there.";
 };
 
 export const nameplate: Lab = {
@@ -85,7 +88,7 @@ export const nameplate: Lab = {
     { name: "A name of exactly 16 letters", side: "attack", run: stays("A".repeat(16)) },
     { name: "Two hundred letters", side: "attack", hidden: true, run: stays("A".repeat(200)) },
     { name: "Nine letters that take eighteen bytes", side: "attack", hidden: true, run: stays("é".repeat(9)) },
-    { name: "An empty name", side: "user", hidden: true, run: (code) => { const { over, crash } = run(code, ""); return over || crash ? "An empty name breaks the machine." : undefined; } },
+    { name: "An empty name", side: "user", hidden: true, run: (code) => { const { over, crash, stored } = run(code, ""); return over || crash || stored[0] !== 0 ? "An empty name breaks the machine." : undefined; } },
   ],
   hints: {
     attack: ["The space holds 16. Type 20 letters and look at the stack.", "Bytes 16 to 19 are a saved value, and 20 to 23 are the return address.", "Any 20 letters, and then OPEN."],

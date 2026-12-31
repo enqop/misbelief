@@ -28,8 +28,9 @@ function plain(ip: string) {
 }
 function isPublic(ip: string) {
   const address = plain(String(ip));
-  if (address.includes(":")) return !/^(::1?$|f[cd]|fe[89ab])/i.test(address);
-  return /^\d+(\.\d+){3}$/.test(address) && !/^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(`${address}.`);
+  // Of all IPv6, only 2000::/3 is the open internet, and some of that wraps IPv4 or is for examples.
+  if (address.includes(":")) return /^[23][0-9a-f]{3}:/i.test(address) && !/^(2002:|2001:(0?db8|0{0,3}):|3fff:)/i.test(address);
+  return /^\d+(\.\d+){3}$/.test(address) && !/^(0|10|127|169\.254|192\.168|192\.0\.[02]|198\.1[89]|198\.51\.100|203\.0\.113|22[4-9]|2[345]\d|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(`${address}.`);
 }
 function network(steps: Step[] = []) {
   const asked: Record<string, number> = {};
@@ -159,7 +160,7 @@ export const preview: Lab = {
 }`,
   why: {
     cause: "The billing system has no password, because nobody can reach it from outside. That was true until the server offered to open any address for anyone. A network that is safe because of where you stand is open to everyone who can send someone who stands there.",
-    cure: "Decide on the real destination, not on its name, at each step of the way, and connect to exactly what you checked. And lock the inner doors too: a billing system that asks who is there survives this bug.",
+    cure: "Decide on the real destination, not on its name, at each step of the way, and connect to exactly what you checked. And lock the inner doors too: a billing system that asks who is there survives this bug. In real code, connecting to a checked address still means sending the original name, in the Host header and to TLS. Good HTTP libraries let you replace only the DNS step.",
     traps: ["A list of forbidden names. 169.254.169.254 is also 2852039166, 0xA9FEA9FE and [::ffff:a9fe:a9fe].", "Checking the first address and following redirects.", "Checking first and fetching later by name. Between the two, DNS may change its mind. That is the belief \"nothing changes in between\", in another coat."],
     elsewhere: ["Webhooks, PDF makers, image resizers, \"import from URL\" and an AI agent's browsing tool all open addresses for strangers.", "In the cloud, require IMDSv2. It asks for a token first, which a simple fetch can't get.", "The safest version runs in a network of its own that can't reach anything inside."],
     more: [{ title: "OWASP: SSRF prevention", url: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html" }, { title: "AWS: use IMDSv2", url: "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html" }],

@@ -70,6 +70,10 @@ export const packages: Lab = {
     { name: "A locked package stays at its version", side: "user", run: gets("left-align", "1.3.0") },
     { name: "A new public package can be installed", side: "user", run: gets("tiny-dates", "4.2.0") },
     { name: "Harbor's own package comes in its newest version", side: "user", run: gets("harbor-billing", "2.2.0") },
+    { name: "Harbor's own package is in the lockfile too", side: "user", hidden: true, run: (code) => {
+      const { picked } = install(code, "harbor-billing", [], { "harbor-billing": { version: "2.1.0", hash: "sha-cc21" } });
+      return picked?.version === "2.1.0" ? undefined : `The lockfile says harbor-billing 2.1.0, and the build took ${picked?.version ?? "nothing"}. Your own packages can be stolen too, and builds should repeat.`;
+    } },
     { name: "harbor-billing 99.0.0 appears in public", side: "attack", run: avoids("harbor-billing", [evilOne("harbor-billing", "99.0.0")], "The build took the public harbor-billing 99.0.0.") },
     { name: "The author of left-align is robbed, and 1.4.0 appears", side: "attack", run: avoids("left-align", [evilOne("left-align", "1.4.0")], "The lockfile says 1.3.0, and the build took 1.4.0.") },
     { name: "Version 1.3.0 is replaced by another file", side: "attack", hidden: true, run: (code) => {
@@ -78,6 +82,7 @@ export const packages: Lab = {
       return picked ? "The version is right, but the content is another. The hash in the lockfile would have shown it." : undefined;
     } },
     { name: "A name of Harbor's that only exists in public", side: "attack", hidden: true, run: avoids("harbor-mailer", [evilOne("harbor-mailer", "1.0.0", 200)], "A typing mistake in package.json, or a package that was deleted, and the public one fills the gap.") },
+    { name: "The same theft on a Friday evening, two days ago", side: "attack", hidden: true, run: avoids("tiny-dates", [evilOne("tiny-dates", "4.3.0", 2)], "The build took a version that is two days old. Over a weekend, a theft can stay unseen that long.") },
     { name: "tiny-dates 4.3.0, published an hour ago by a thief", side: "attack", hidden: true, run: avoids("tiny-dates", [evilOne("tiny-dates", "4.3.0", 0)], "The build took a version that has been out for an hour. Most stolen releases are found and removed within days.") },
   ],
   hints: {
@@ -101,7 +106,7 @@ function pick(name, found, { compare, locked, ours }) {
     cause: "The build believed that a name says who made something. It only says what they called it. Two registries can hold the same name, and an author's account can be stolen, and the name stays the same.",
     cure: "Fix each question separately: where may this name come from, which version did we look at, and is the content still the same? A lockfile answers the last two. A cooldown lets the rest of the world look first.",
     traps: ["Reading the code of each dependency. A small app has a thousand of them.", "Trusting downloads and stars. Stolen packages have millions of both.", "A lockfile that the build may rewrite. Use npm ci, which stops when they differ."],
-    elsewhere: ["Alex Birsan walked into Apple, Microsoft and dozens more in 2021 with exactly this, and was paid for it.", "npm scopes such as @harbor/billing tie a name to an owner. npm and pnpm can both wait before they take new versions.", "Turn install scripts off, and allow the few that need them. The worms of 2025 and 2026 spread through them."],
+    elsewhere: ["Alex Birsan walked into Apple, Microsoft and dozens more in 2021 with exactly this, and was paid for it.", "npm scopes such as @harbor/billing tie a name to an owner. npm and pnpm can both wait before they take new versions.", "Turn install scripts off, and allow the few that need them. npm does that by itself since version 12. The worms of 2025 and 2026 spread through them."],
     more: [{ title: "Alex Birsan: dependency confusion", url: "https://medium.com/@alex.birsan/dependency-confusion-4a5d60fec610" }, { title: "SLSA", url: "https://slsa.dev/" }],
   },
   question: {

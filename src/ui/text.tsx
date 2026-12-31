@@ -10,9 +10,12 @@ export function Prose({ children }: { children: string }) {
 }
 
 /** Text in which the attacker's bytes are marked. */
-export function Marked({ text, inputs }: { text: string; inputs: string[] }) {
-  return split(text, hostileMask(text, inputs)).map((piece, i) =>
-    piece.hostile ? <mark key={i} className="hostile">{piece.text}</mark> : <Fragment key={i}>{piece.text}</Fragment>);
+export function Marked({ text, inputs, unread }: { text: string; inputs: string[]; unread?: [number, number] | undefined }) {
+  const mask = hostileMask(text, inputs);
+  const show = (from: number, to: number) => split(text.slice(from, to), mask.slice(from, to)).map((piece, i) =>
+    piece.hostile ? <mark key={from + i} className="hostile"><span className="sr-only">[you wrote: </span>{piece.text}<span className="sr-only">]</span></mark> : <Fragment key={from + i}>{piece.text}</Fragment>);
+  if (!unread) return show(0, text.length);
+  return <>{show(0, unread[0])}<del className="unread"><span className="sr-only">[never read: </span>{show(...unread)}<span className="sr-only">]</span></del>{show(unread[1], text.length)}</>;
 }
 
 /** The logo: a single quote. It is where data ends and instructions begin. */

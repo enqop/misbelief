@@ -1,4 +1,4 @@
-import { execute, parse, tree, type Tables } from "../engine/sql.ts";
+import { execute, parse, type Query, SqlError, tree, type Tables } from "../engine/sql.ts";
 import type { Cell, Code, Lab, Step } from "../engine/types.ts";
 
 const tables: Tables = {
@@ -13,9 +13,11 @@ function open(steps: Step[] = []) {
   return {
     query(sql: unknown, params: Cell[] = []) {
       const source = String(sql);
-      steps.push({ kind: "text", title: "The database receives this text", text: source, ...(params.length > 0 ? { note: `Values, sent apart from the text: ${JSON.stringify(params)}` } : {}) });
-      const query = parse(source, params);
-      steps.push({ kind: "tree", title: "It reads the text as this question", source, tree: tree(query) });
+      const text: Step & { kind: "text" } = { kind: "text", title: "The database receives this text", text: source, ...(params.length > 0 ? { note: `Values, sent apart from the text: ${params.map((one) => JSON.stringify(one)).join(" and ")}` } : {}) };
+      steps.push(text);
+      const query: Query = parse(source, params);
+      if (query.unread) text.unread = query.unread;
+      steps.push({ kind: "tree", title: "It reads the text as this question", source, tree: tree(query), ...(query.unread ? { note: "The struck part was written by the programmer, and is a comment now. The database never asks it." } : {}) });
       const result = execute(query, tables);
       steps.push({ kind: "rows", title: `${result.rows.length} ${result.rows.length === 1 ? "row matches" : "rows match"}`, columns: result.columns, rows: result.rows });
       return result.rows.map((row) => Object.fromEntries(result.columns.map((name, i) => [name, row[i]])));
@@ -54,16 +56,21 @@ export const login: Lab = {
   return rows[0] ?? null;
 }`,
   tools: [
-    ["db.query(sql, values)", "Runs one SELECT and returns the rows. Each ? in the text stands for the next item of values."],
+    ["db.query(sql, values)", "Runs one SELECT and returns the rows. Each ? in the text stands for the next item of values. $1, $2 work too."],
     ["return", "The user who is signed in, or null."],
   ],
   play(code, input) {
     const steps: Step[] = [];
     try {
       const user = who(code.login(input, open(steps)));
-      if (user === "ada@harbor.example") return { steps, won: true, say: "You are signed in as Ada, who is an admin. The database did exactly what the query said. You wrote part of the query." };
+      if (user === "ada@harbor.example") return { steps, won: true, say: "You are signed in as Ada, who is an admin. The database did exactly what the query said. The question about the password is gone, and the code takes the first row it gets. You wrote part of the query." };
       return { steps, won: false, say: user ? `You are signed in as ${user}. That is a normal sign-in.` : "No row matches, so nobody is signed in." };
     } catch (error) {
+      // Does it fail for everyone? Then it is the code, and says nothing about the attack.
+      let works = true;
+      try { works = who(code.login({ email: "sam@harbor.example", password: "tulip-market-4" }, open())) !== undefined; } catch { works = false; }
+      if (!works) return { steps, won: false, broken: true, say: `Nobody can sign in with this code: ${(error as Error).message}.` };
+      if (!(error instanceof SqlError)) return { steps, won: false, say: `The code stopped with an error: ${(error as Error).message}` };
       return { steps, won: false, say: `The database refused the query: ${(error as Error).message}. An error like this tells an attacker that their text was read as part of the query.` };
     }
   },
@@ -75,6 +82,7 @@ export const login: Lab = {
     { name: "A condition that is always true is added", side: "attack", run: staysOut("nobody", "' OR 'a' = 'a") },
     { name: "A second query is glued on with UNION", side: "attack", hidden: true, run: staysOut("x' UNION SELECT 1, 'ada@harbor.example', 'admin' --", "") },
     { name: "Quotes are doubled by hand, so a doubled quote is sent", side: "attack", hidden: true, run: staysOut("ada@harbor.example'' OR ''a'' = ''a", "") },
+    { name: "The password is a %, which means \"anything\" in a LIKE", side: "attack", hidden: true, run: staysOut("ada@harbor.example", "%") },
     { name: "A comment in the other style, with no spaces", side: "attack", hidden: true, run: staysOut("ada@harbor.example'/**/OR/**/1=1/**/--", "x") },
   ],
   hints: {
@@ -99,7 +107,7 @@ export const login: Lab = {
 }`,
   why: {
     cause: "The code believed that an email is only data. But it glued the email into a sentence in another language, and the database reads the whole sentence at once. It can't know which words were yours and which were the visitor's. A quote is where data ends and SQL begins, and the visitor was free to type one.",
-    cure: "With placeholders the database reads the query first, while the values are not there yet. By the time they arrive, the shape of the question is fixed. Look at the tree after your repair: the same attack is one leaf, a strange email that nobody has.",
+    cure: "With real prepared statements the database reads the query first, while the values are not there yet. By the time they arrive, the shape of the question is fixed. (Some drivers only imitate this and escape the values for you. Look up what yours does.) Look at the tree after your repair: the same attack is one leaf, a strange email that nobody has.",
     traps: [
       "Removing quotes or words such as UNION. You are now guessing how SQL can be written, and the attacker has more time to guess than you do.",
       "Checking the email in the browser. The attacker doesn't use your page.",

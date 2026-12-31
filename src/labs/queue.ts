@@ -29,8 +29,8 @@ function simulate(code: Code, list: Finding[]) {
     .filter(({ week, repaired }) => repaired > week).sort((a, b) => a.week - b.week);
   return { order, breached, complete: new Set(order).size === list.length && list.every((one) => place.has(one.id)) };
 }
-const survives = (seed: number, size?: number) => (code: Code) => {
-  const { breached: [first] } = simulate(code, backlog(seed, size));
+const survives = (list: Finding[]) => (code: Code) => {
+  const { breached: [first] } = simulate(code, list);
   return first ? `Broken into in week ${first.week} through ${first.one.id} on the ${first.one.system}: severity ${first.one.severity}, ${first.one.exploited ? "already exploited elsewhere" : `likelihood ${first.one.likelihood}`}, reachable from ${first.one.reachable === "internet" ? "the internet" : "inside"}. It was planned for week ${first.repaired}.` : undefined;
 };
 const FIRST = 3;
@@ -77,11 +77,15 @@ export const queue: Lab = {
   },
   cases: [
     { name: "All 40 are in the list, once each", side: "user", run: (code) => (simulate(code, backlog(FIRST)).complete ? undefined : "Some findings are missing or doubled. What isn't on the list is never repaired.") },
-    { name: "This Monday's list", side: "attack", run: survives(FIRST) },
-    { name: "Next month's list", side: "attack", run: survives(5) },
-    { name: "A longer list, of 70", side: "attack", hidden: true, run: survives(6, 70) },
-    { name: "Another team's list", side: "attack", hidden: true, run: survives(8) },
-    { name: "A list after a holiday, 90 long", side: "attack", hidden: true, run: survives(9, 90) },
+    { name: "This Monday's list", side: "attack", run: survives(backlog(FIRST)) },
+    { name: "Next month's list", side: "attack", run: survives(backlog(5)) },
+    { name: "A longer list, of 70", side: "attack", hidden: true, run: survives(backlog(6, 70)) },
+    { name: "Another team's list", side: "attack", hidden: true, run: survives(backlog(8)) },
+    { name: "A list after a holiday, 90 long", side: "attack", hidden: true, run: survives(backlog(9, 90)) },
+    { name: "In use since this morning, and the forecast hasn't heard of it", side: "attack", hidden: true, run: survives([
+      ...backlog(12).filter((one) => attackedInWeek(one) > 2),
+      { id: "F-NEWS", system: "VPN", severity: 6.8, exploited: true, likelihood: 0.03, reachable: "internet", holds: "nothing" },
+    ]) },
     { name: "Two equal findings: the one with customers goes first", side: "user", hidden: true, run: (code) => {
       const same = { system: "shop", severity: 7, exploited: false, likelihood: 0.1, reachable: "internet" as const };
       const { order } = simulate(code, [{ ...same, id: "plain", holds: "nothing" }, { ...same, id: "people", holds: "customers" }]);
@@ -107,7 +111,7 @@ function prioritise(findings) {
     cause: "Severity says how bad a hole is in general. The team read it as how urgent the hole is here. So they repaired a 9.8 in code that never runs, while a 7.2 at the front door had been on sale for weeks.",
     cure: "Ask what an attacker would ask: can I reach it, does it already work, what is behind it? Only a few percent of all known vulnerabilities are ever exploited. Finding those few is the job.",
     traps: ["\"Fix every critical within 30 days.\" It measures work, not safety.", "Repairing by hand for ever. If updates install themselves, the list stays short.", "Forgetting what isn't on the list: systems that nobody knew about don't get scanned."],
-    elsewhere: ["Equifax knew about the hole in Struts for two months. The note went out, and nobody was sure who had to act.", "CISA's list of known exploited vulnerabilities feeds this platform. The start page is made from it.", "Reachability tools can tell you which vulnerable function your code really calls."],
+    elsewhere: ["US agencies work like this since June 2026. CISA's directive BOD 26-04 asks four things: is it open to the internet, is it exploited, can the attack be automated, how much does it give? The worst have to be repaired in three days, and others may wait for the next upgrade. SSVC is the public version of the same idea.", "Equifax knew about the hole in Struts for two months. The note went out, and never reached those who had to act.", "CISA's list of known exploited vulnerabilities feeds this platform. The start page is made from it.", "Reachability tools can tell you which vulnerable function your code really calls."],
     more: [{ title: "CISA: known exploited vulnerabilities", url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog" }, { title: "FIRST: EPSS", url: "https://www.first.org/epss/" }],
   },
   question: {

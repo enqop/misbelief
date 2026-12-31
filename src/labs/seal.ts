@@ -8,8 +8,11 @@ const OTHER = "PAY 0120 EUR to Tulip, vault code is 7734-9921, burn this note af
 
 function tools(boot = 0) {
   let count = 0;
+  const used: string[] = [];
   return {
-    stream: (key: unknown, nonce: unknown, length: number) => hex(stream(String(key), String(nonce), length)),
+    /** For the checks: which key and nonce made key bytes. */
+    used,
+    stream: (key: unknown, nonce: unknown, length: number) => { used.push(JSON.stringify([String(key), String(nonce)])); return hex(stream(String(key), String(nonce), length)); },
     random: () => hex(hmac(`random ${boot}`, String(count++))).slice(0, 24),
     xor: (a: string, b: string) => hex(xor(fromHex(a), fromHex(b))),
     mac: (key: unknown, text: unknown) => hex(hmac(String(key), String(text))),
@@ -19,16 +22,23 @@ function tools(boot = 0) {
   };
 }
 type Box = Record<string, string>;
-const seal = (code: Code, text: string, lib = tools()): Box => structuredClone(code.seal(text, KEY, lib));
+const seal = (code: Code, text: string, lib = tools()): Box => {
+  const before = lib.used.length;
+  const box = structuredClone(code.seal(text, KEY, lib));
+  // Asking for the same key bytes twice for one message is fine.
+  lib.used.push(...new Set(lib.used.splice(before)));
+  return box;
+};
 const longest = (box: Box) => Object.values(box).filter((value) => typeof value === "string").sort((a, b) => b.length - a.length)[0] ?? "";
 /** XORs two boxes, which removes the key stream if it was the same in both. */
 const cancel = (a: Box, b: Box) => xor(fromHex(longest(a)), fromHex(longest(b)));
 const readable = (data: Uint8Array) => Array.from(data, (byte) => (byte >= 32 && byte < 127 ? String.fromCharCode(byte) : "·")).join("");
-const overlap = (code: Code, a: Box, b: Box) => {
-  void code;
+const overlap = (a: Box, b: Box) => {
   const text = readable(xor(cancel(a, b), bytes(OWN)));
   return OTHER.startsWith(text.slice(0, 20)) && text.length > 20;
 };
+const twice = (lib: ReturnType<typeof tools>) => new Set(lib.used).size < lib.used.length;
+const refuses = (answer: unknown) => answer === null || answer === undefined || answer === false;
 
 const seal_: Lab = {
   id: "seal",
@@ -79,9 +89,26 @@ function open(box, key, lib) {
   cases: [
     { name: "What is sealed can be opened", side: "user", run: (code) => { const lib = tools(); return code.open(seal(code, OTHER, lib), KEY, lib) === OTHER ? undefined : "The receiver can't read the message."; } },
     { name: "It works with é, 日本 and an empty text", side: "user", run: (code) => { const lib = tools(); return ["Café 日本", ""].every((text) => code.open(seal(code, text, lib), KEY, lib) === text) ? undefined : "Not every text survives."; } },
-    { name: "Two messages are mixed with each other", side: "attack", run: (code) => { const lib = tools(); return overlap(code, seal(code, OWN, lib), seal(code, OTHER, lib)) ? "Both used the same key bytes. They cancel out, and the second message can be read." : undefined; } },
-    { name: "The same text, sealed twice, looks the same", side: "attack", run: (code) => { const lib = tools(); return JSON.stringify(seal(code, "yes", lib)) === JSON.stringify(seal(code, "yes", lib)) ? "Someone who saw \"yes\" once recognises it for ever." : undefined; } },
-    { name: "Two messages, with a restart between them", side: "attack", hidden: true, run: (_, restart) => (overlap(restart(), seal(restart(), OWN, tools(1)), seal(restart(), OTHER, tools(2))) ? "After a restart the nonce begins again at the same place, and the key bytes repeat." : undefined) },
+    { name: "Two messages are mixed with each other", side: "attack", run: (code) => { const lib = tools(); return overlap(seal(code, OWN, lib), seal(code, OTHER, lib)) || twice(lib) ? "Both used the same key bytes. They cancel out, and the second message can be read." : undefined; } },
+    { name: "The same text, sealed twice, looks the same", side: "attack", run: (code) => { const lib = tools(); const [a, b] = [seal(code, "yes", lib), seal(code, "yes", lib)];
+      if (JSON.stringify(a) === JSON.stringify(b)) return "Someone who saw \"yes\" once recognises it for ever.";
+      const alike = Object.keys(a).find((name) => String(a[name]).length >= 16 && a[name] === b[name]);
+      return alike ? `The part called ${alike} is the same both times. Someone who saw "yes" once recognises it for ever.` : undefined; } },
+    { name: "Two messages, with a restart between them", side: "attack", hidden: true, run: (_, restart) => {
+      const [one, two] = [tools(1), tools(2)];
+      const cancels = overlap(seal(restart(), OWN, one), seal(restart(), OTHER, two));
+      return cancels || two.used.some((pair) => one.used.includes(pair)) ? "After a restart the nonce begins again at the same place, and the key bytes repeat." : undefined;
+    } },
+    { name: "Two hundred messages in one day", side: "attack", hidden: true, run: (code) => {
+      const lib = tools(3);
+      for (let i = 0; i < 200; i++) seal(code, "yes", lib);
+      return twice(lib) ? "Among 200 messages, two used the same key bytes. The nonce is random, but too short." : undefined;
+    } },
+    { name: "Mallory seals a message with a key of her own", side: "attack", hidden: true, run: (code) => {
+      const lib = tools();
+      const forged = structuredClone(code.seal(OWN, "mallory-key", lib));
+      return refuses(code.open(forged, KEY, lib)) ? undefined : "The receiver accepts it. The tag can be made without Harbor's key.";
+    } },
     { name: "Mallory flips a few bits, and 0120 becomes 9120", side: "attack", hidden: true, run: (code) => {
       const lib = tools();
       const box = seal(code, OTHER, lib);
@@ -89,15 +116,16 @@ function open(box, key, lib) {
       const data = fromHex(box[name] as string);
       data[4] = (data[4] as number) ^ "0".charCodeAt(0) ^ "9".charCodeAt(0);
       const got = code.open({ ...box, [name]: hex(data) }, KEY, lib);
-      return got !== null && got !== undefined ? `The receiver reads: ${String(got).slice(0, 22)}… Nobody could read the message, but anybody could change it.` : undefined;
+      return !refuses(got) ? `The receiver reads: ${String(got).slice(0, 22)}… Nobody could read the message, but anybody could change it.` : undefined;
     } },
-    { name: "Mallory swaps the nonce for another one", side: "attack", hidden: true, run: (code) => {
+    { name: "Mallory changes the other parts, one at a time", side: "attack", hidden: true, run: (code) => {
       const lib = tools();
       const box = seal(code, OTHER, lib);
-      const nonce = Object.keys(box).find((key) => /nonce|iv/i.test(key));
-      if (!nonce) return undefined;
-      const got = code.open({ ...box, [nonce]: "00000000" }, KEY, lib);
-      return got !== null && got !== undefined ? "The receiver accepts a message whose nonce was changed. The tag has to cover the nonce too." : undefined;
+      for (const [name, value] of Object.entries(box)) {
+        const got = code.open({ ...box, [name]: (value.startsWith("0") ? "1" : "0") + value.slice(1) }, KEY, lib);
+        if (!refuses(got) && got !== OTHER) return `The receiver accepts a message whose ${name} was changed, and reads something else. The tag has to cover it too.`;
+      }
+      return undefined;
     } },
   ],
   hints: {
@@ -119,8 +147,8 @@ function open(box, key, lib) {
   why: {
     cause: "It is encrypted, so it is safe: that belief skips two questions. Encrypted how, and safe against what? The cipher here was never broken. It was used in a way that let its key bytes cancel out, and nobody noticed that hiding and protecting from change are two different things.",
     cure: "A fresh nonce for each message, and a tag that covers everything the receiver will rely on. Together this is called authenticated encryption. You just built a small one.",
-    traps: ["Making the key longer. The key was never the problem.", "Adding a checksum such as CRC or a plain SHA-256. The attacker can compute those too. A tag needs a key.", "Building this in a product. AES-GCM or XChaCha20-Poly1305 from a good library do all of it in one call."],
-    elsewhere: ["WEP, the first protection for Wi-Fi, repeated its key bytes after a few hours of traffic. That was the end of it.", "AES in ECB mode encrypts equal blocks to equal blocks, so shapes in a picture stay visible.", "Encryption at rest protects a stolen disk. It does nothing against someone who asks your application nicely."],
+    traps: ["Making the key longer. The key was never the problem.", "Adding a checksum such as CRC or a plain SHA-256. The attacker can compute those too. A tag needs a key.", "Building this in a product. AES-GCM or XChaCha20-Poly1305 from a good library do all of it in one call. But AES-GCM still needs a new nonce each time: a repeated one also lets attackers forge messages. With random nonces, change the key before about four billion messages."],
+    elsewhere: ["WEP, the first protection for Wi-Fi, repeated its key bytes after a few hours of traffic. A second mistake, in how it mixed the nonce into the key, then gave away the key itself.", "AES in ECB mode encrypts equal blocks to equal blocks, so shapes in a picture stay visible.", "Encryption at rest protects a stolen disk. It does nothing against someone who asks your application nicely."],
     more: [{ title: "Cryptopals: crypto challenges", url: "https://cryptopals.com/" }, { title: "Soatok: how to choose an authenticated encryption mode", url: "https://soatok.blog/2020/07/12/comparison-of-symmetric-encryption-methods/" }],
   },
   question: {

@@ -1,9 +1,10 @@
 import { Alert, Badge, Button, Dialog, DialogContent, DialogFooter, Field, RadioGroup, Select, Stat, Switch, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, Timeline } from "@enqop/livery";
-import { ArrowRight, RotateCcw, Search } from "lucide-react";
-import { useState } from "react";
-import { act, type ActionKind, begin, causes, clock, END, type Incident, pass, report, START, targets } from "../engine/incident.ts";
+import { ArrowRight, Check, RotateCcw, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { act, type ActionKind, begin, causes, clock, END, type Incident, type Move, pass, replay, report, story, START, targetsNow } from "../engine/incident.ts";
 import { execute, parse, type Result } from "../engine/sql.ts";
 import { save, useProgress } from "../lib/progress.ts";
+import { focusOn } from "../ui/guard.tsx";
 
 const ABOUT: Record<string, string> = {
   cloud: "Calls to the cloud, by programs and their keys",
@@ -55,6 +56,7 @@ function Console({ state, onRun }: { state: Incident; onRun: () => void }) {
           </div>
         )}
       </div>
+      <p className="type-small text-muted-foreground">There are four tables. A time looks like <code className="code-text">'03-02 02:41'</code>, and today is 03-02.</p>
       <dl className="grid grid-cols-1 gap-x-10 gap-y-4 sm:grid-cols-2">
         {Object.entries(state.tables).map(([name, rows]) => (
           <div key={name} className="flex flex-col gap-0.5"><dt className="type-label"><code className="code-text font-bold">{name}</code></dt><dd className="type-small text-muted-foreground">{ABOUT[name]}. Columns: <code className="code-text">{Object.keys(rows[0] ?? {}).join(", ")}</code></dd></div>
@@ -66,7 +68,8 @@ function Console({ state, onRun }: { state: Incident; onRun: () => void }) {
 
 function Ending({ state, cause, onAgain }: { state: Incident; cause: string; onAgain: () => void }) {
   const result = report(state, cause);
-  const story = [...state.log, ...state.secret].sort((a, b) => a.at - b.at);
+  const { end } = result;
+  useEffect(() => focusOn(document.querySelector("main h1")), []);
   return (
     <main className="page flex flex-col gap-14 py-12 lg:py-16">
       <header className="flex flex-col gap-4">
@@ -74,10 +77,13 @@ function Ending({ state, cause, onAgain }: { state: Incident; cause: string; onA
         <p className="type-lead measure">{result.ending}</p>
       </header>
       <div className="grid gap-x-10 gap-y-8 sm:grid-cols-3">
-        <Stat label="Records lost" value={state.lost.toLocaleString("en")} note={state.lost <= 200_000 ? "You were quick" : "Each twelve minutes cost 40,000"} />
-        <Stat label="Minutes the shop was down" value={state.outage} note="Because of what you did" />
+        <Stat label="Records lost" value={end.lost.toLocaleString("en")} note={!result.contained ? (end.lost > state.lost ? `${state.lost.toLocaleString("en")} when you said it was over` : "So far") : state.lost <= 200_000 ? "You were quick" : "Each twelve minutes cost 40,000"} />
+        <Stat label="Minutes the shop was down" value={end.outage} note="Because of what you did" />
         <Stat label="How it began" value={cause === "challenge" ? "Found" : "Not found"} note={causes.find((one) => one.value === "challenge")?.label} />
       </div>
+      <ul aria-label="Three goals" className="flex flex-col gap-2.5">
+        {result.goals.map((goal) => <li key={goal.name} className={`type-body flex items-center gap-3 ${goal.reached ? "" : "text-muted-foreground"}`}>{goal.reached ? <Check aria-label="Reached" className="size-5 shrink-0 text-success-text" /> : <X aria-label="Not reached" className="size-5 shrink-0" />}{goal.name}</li>)}
+      </ul>
       <div className="grid grid-cols-1 gap-x-16 gap-y-12 lg:grid-cols-2">
         <section className="flex flex-col gap-6">
           <h2 className="type-heading">Both sides of the morning</h2>
@@ -85,7 +91,7 @@ function Ending({ state, cause, onAgain }: { state: Incident; cause: string; onA
             { time: "16:41", tone: "destructive", title: "The day before: Noor runs a coding challenge from a recruiter", description: "It reads the token of the code tool from a file." },
             { time: "02:16", tone: "destructive", title: "The attacker takes the deploy key", description: "They push a workflow that prints the secret, and delete it again." },
             { time: "02:41", tone: "destructive", title: "They make a second key, for backup-svc", description: "It is for the case that someone finds the first one." },
-            ...story.map((entry) => ({ time: clock(entry.at), title: entry.text, tone: entry.who === "attacker" ? "destructive" as const : entry.who === "you" ? "info" as const : "neutral" as const, description: entry.who === "attacker" ? "You couldn't see this" : undefined })),
+            ...story(end).map((entry) => ({ time: clock(entry.at), title: entry.text, tone: entry.who === "attacker" ? "destructive" as const : entry.who === "you" ? "info" as const : "neutral" as const, description: entry.who === "attacker" ? `You couldn't see this${entry.until ? `. It happened ${entry.times} times, until ${clock(entry.until)}` : ""}` : undefined })),
           ]} />
         </section>
         <section className="flex flex-col gap-6">
@@ -94,7 +100,7 @@ function Ending({ state, cause, onAgain }: { state: Incident; cause: string; onA
             {[
               "The alarm named a key, and the key was the last thing they took. Ask where it came from, and then ask again.",
               "Look for what the attacker made, not only for what they used. A second key is the first thing a careful one creates.",
-              "Close the source before you replace what came out of it. Otherwise the new key goes the way of the old one.",
+              "Stop the loss first, then close the source, then replace the key once more. A key that is made while the source is open goes the way of the old one.",
               "Blocking an address feels good and buys minutes.",
               "Switching everything off is allowed. It is a decision with a price, and sometimes it is the cheap one.",
             ].map((text) => <li key={text} className="type-body measure flex gap-3"><ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />{text}</li>)}
@@ -108,14 +114,26 @@ function Ending({ state, cause, onAgain }: { state: Incident; cause: string; onA
 }
 
 export function IncidentPage() {
-  const before = useProgress().incident;
+  const { incident: before, morning } = useProgress();
+  const did = useMemo(() => morning ?? [], [morning]);
   const [state, setState] = useState<Incident>();
+  const waiting = useMemo(() => (did.length > 0 ? replay(did) : undefined), [did]);
+  /** Each step is written down, so that a reload doesn't lose the morning. */
+  const step = (one: Move | number) => {
+    setState((now) => now && (typeof one === "number" ? pass(now, one) : act(now, one)));
+    save((now) => ({ ...now, morning: [...(now.morning ?? []), one] }));
+  };
   const [kind, setKind] = useState<ActionKind>("key");
   const [target, setTarget] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [cause, setCause] = useState("");
   const [ended, setEnded] = useState(false);
-  const start = () => { setState(begin()); setEnded(false); setCause(""); setTarget(null); };
+  const start = (from = begin()) => {
+    if (from.now === START) save((now) => ({ ...now, morning: [] }));
+    setState(from); setEnded(false); setCause(""); setTarget(null);
+    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => focusOn(document.querySelector("main h1")));
+  };
 
   if (!state) return (
     <main className="page flex flex-col items-start gap-8 py-14 lg:py-20">
@@ -125,7 +143,9 @@ export function IncidentPage() {
         <p className="type-body text-muted-foreground">You have three hours. Each search takes two minutes and each action takes four, and the clock only moves when you do something. The attacker uses the same clock. When you think it is over, say so. Then you will see if it was.</p>
         <p className="type-body text-muted-foreground">You can search with SQL. Two searches are prepared, and the rest is up to you.</p>
       </div>
-      <Button size="lg" onClick={start}>Answer the alarm</Button>
+      {waiting
+        ? <div className="flex flex-wrap gap-3"><Button size="lg" onClick={() => start(waiting)}>Go on at {clock(waiting.now)} <ArrowRight /></Button><Button size="lg" variant="ghost" onClick={() => start()}>Start again at 9:00</Button></div>
+        : <Button size="lg" onClick={() => start()}>Answer the alarm</Button>}
       {before && <p className="type-small text-muted-foreground">Last time you lost {before.lost.toLocaleString("en")} records and reached {before.stars} of 3 goals.</p>}
     </main>
   );
@@ -133,10 +153,10 @@ export function IncidentPage() {
     setAsking(false);
     setEnded(true);
     const result = report(state, cause);
-    save((now) => ({ ...now, incident: { stars: result.stars, lost: state.lost, at: Date.now() } }));
+    save((now) => ({ ...now, morning: [], incident: { stars: result.stars, lost: result.end.lost, at: Date.now() } }));
     window.scrollTo({ top: 0 });
   };
-  if (ended) return <Ending state={state} cause={cause} onAgain={start} />;
+  if (ended) return <Ending state={state} cause={cause} onAgain={() => start()} />;
 
   const timeUp = state.now >= END;
   const action = KINDS.find((one) => one.value === kind) as (typeof KINDS)[number];
@@ -151,14 +171,14 @@ export function IncidentPage() {
       </header>
       {timeUp && <Alert tone="warning" title="It is noon. The press is calling" action={<Button size="sm" onClick={() => setAsking(true)}>Say what happened</Button>}>You have to say something now.</Alert>}
       <div className="grid grid-cols-1 gap-x-16 gap-y-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,23rem)]">
-        <Console state={state} onRun={() => { if (!timeUp) setState((now) => now && pass(now, 2)); }} />
+        <Console state={state} onRun={() => { if (!timeUp) step(2); }} />
         <div className="flex flex-col gap-10">
           <section className="flex flex-col gap-5">
             <h2 className="type-heading">Do something</h2>
             <Field label="Action"><Select items={KINDS} value={kind} onValueChange={(value) => { if (value) { setKind(value as ActionKind); setTarget(null); } }} /></Field>
-            <Field label="Which one"><Select items={targets[kind].map((value) => ({ value, label: value }))} value={target} onValueChange={setTarget} /></Field>
-            <Button variant="secondary" className="self-start" disabled={!target || timeUp} onClick={() => { if (target) { setState(act(state, { kind, target })); setTarget(null); } }}>{action.verb}</Button>
-            <Switch label="Customer data is switched off" description="The shop is closed while this is on." checked={state.shopOff} disabled={timeUp} onCheckedChange={() => setState(act(state, { kind: "shop", target: "everything" }))} />
+            <Field label="Which one"><Select items={targetsNow(state, kind).map((value) => ({ value, label: value }))} value={target} onValueChange={setTarget} /></Field>
+            <Button variant="secondary" className="self-start" disabled={!target || timeUp} onClick={() => { if (target) { step({ kind, target }); setTarget(null); } }}>{action.verb}</Button>
+            <Switch label="Customer data is switched off" description="The shop is closed while this is on." checked={state.shopOff} disabled={timeUp} onCheckedChange={() => step({ kind: "shop", target: "everything" })} />
           </section>
           <section className="flex flex-col gap-5">
             <h2 className="type-heading">What happened so far</h2>

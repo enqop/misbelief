@@ -16,7 +16,9 @@ function Branch({ node, mask, source }: { node: TreeNode; mask: boolean[]; sourc
   const hostile = size > 0 && written / size > 0.5;
   return (
     <li>
-      <span className={`code-text inline-block max-w-full break-words rounded-lg px-2 py-0.5 ${hostile ? "hostile" : "bg-muted"}`}>{node.label}</span>
+      {node.unread
+        ? <span className="code-text inline-block max-w-full break-words px-2 py-0.5"><del className="unread">{node.label}</del> <span className="type-small text-muted-foreground">never asked</span></span>
+        : <span className={`code-text inline-block max-w-full break-words rounded-lg px-2 py-0.5 ${hostile ? "hostile" : "bg-muted"}`}>{hostile && <span className="sr-only">You wrote: </span>}{node.label}</span>}
       {node.children.length > 0 && <ul>{node.children.map((child, i) => <Branch key={i} node={child} mask={mask} source={source} />)}</ul>}
     </li>
   );
@@ -25,10 +27,13 @@ function Branch({ node, mask, source }: { node: TreeNode; mask: boolean[]; sourc
 const REGIONS = ["bg-secondary", "bg-muted", "bg-info-soft", "bg-warning-soft", "bg-success-soft"];
 function Memory({ cells }: { cells: MemoryCell[] }) {
   const regions = [...new Set(cells.map((cell) => cell.region))];
+  const reads = cells.some((cell) => cell.read);
+  const touched = cells.flatMap((cell, i) => ((reads ? cell.read : cell.written) ? [i] : []));
   const char = (byte: number) => (byte > 32 && byte < 127 ? String.fromCharCode(byte) : "·");
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-8 gap-1 sm:grid-cols-16">
+      <p className="sr-only">{touched.length === 0 ? "Nothing was copied." : `Bytes ${touched[0]} to ${touched.at(-1)} were copied. They hold: ${touched.map((i) => char(cells[i]?.byte ?? 0)).join("")}`}</p>
+      <div aria-hidden="true" className="grid grid-cols-8 gap-1 sm:grid-cols-16">
         {cells.map((cell, i) => (
           <span key={i} title={`${i}: ${cell.region}, ${cell.byte.toString(16).padStart(2, "0")}`}
             className={`code-text grid h-9 place-items-center rounded-md ${REGIONS[regions.indexOf(cell.region) % REGIONS.length]} ${cell.read || cell.written ? "outline-2 outline-destructive -outline-offset-2" : ""} ${cell.written ? "font-bold text-destructive-text" : ""}`}>
@@ -48,7 +53,7 @@ function Memory({ cells }: { cells: MemoryCell[] }) {
 
 function Body({ step, inputs }: { step: Step; inputs: string[] }) {
   switch (step.kind) {
-    case "text": return <Well><Marked text={step.text} inputs={inputs} /></Well>;
+    case "text": return <Well><Marked text={step.text} inputs={inputs} unread={step.unread} /></Well>;
     case "tree": return <div className="tree overflow-x-auto"><ul className="!m-0 !border-0 !p-0 [&>li]:before:hidden"><Branch node={step.tree} mask={hostileMask(step.source, inputs)} source={step.source} /></ul></div>;
     case "memory": return <Memory cells={step.cells} />;
     case "hop": return (
@@ -60,14 +65,17 @@ function Body({ step, inputs }: { step: Step; inputs: string[] }) {
     case "rows": return step.rows.length === 0 ? <p className="type-small text-muted-foreground">No rows.</p> : (
       <Table label={step.title} stickyHeader containerClassName="max-h-80">
         <TableHeader><TableRow>{step.columns.map((column, i) => <TableHead key={i}><Marked text={column} inputs={inputs} /></TableHead>)}</TableRow></TableHeader>
-        <TableBody>{step.rows.map((row, i) => <TableRow key={i}>{row.map((cell, j) => <TableCell key={j} className="code-text">{cell === null ? "–" : typeof cell === "boolean" ? (cell ? "yes" : "no") : typeof cell === "number" ? cell.toLocaleString("en") : cell}</TableCell>)}</TableRow>)}</TableBody>
+        <TableBody>{step.rows.map((row, i) => <TableRow key={i}>{row.map((cell, j) => <TableCell key={j} className="code-text">{cell === null ? "–" : typeof cell === "boolean" ? (cell ? "yes" : "no") : typeof cell === "number" ? cell.toLocaleString("en") : typeof cell === "string" ? cell : JSON.stringify(cell)}</TableCell>)}</TableRow>)}</TableBody>
       </Table>
     );
     case "lanes": return (
-      <ol className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${step.lanes.length}, minmax(0, 1fr))` }}>
-        {step.lanes.map((lane) => <li key={lane} className="type-label pb-1">{lane}</li>)}
+      <ol className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${step.lanes.length}, minmax(0, 1fr))${step.state ? " auto" : ""}` }}>
+        {[...step.lanes, ...(step.state ? [step.state] : [])].map((lane) => <li key={lane} className="type-label pb-1">{lane}</li>)}
         {step.moves.map((move, i) => (
-          <li key={i} style={{ gridColumn: move.lane + 1, gridRow: i + 2 }} className="code-text rounded-lg bg-muted px-3 py-1.5"><span className="me-2 text-muted-foreground">{i + 1}</span>{move.text}</li>
+          <li key={i} style={{ gridRow: i + 2 }} className="col-span-full grid grid-cols-subgrid items-center">
+            <span className="code-text rounded-lg bg-muted px-3 py-1.5" style={{ gridColumn: move.lane + 1 }}><span className="me-2 text-muted-foreground">{i + 1}</span><span className="sr-only">{step.lanes[move.lane]}: </span>{move.text}</span>
+            {move.state !== undefined && <span className={`code-text text-end tabular-nums ${move.state === step.moves[i - 1]?.state ? "text-muted-foreground" : "font-bold"}`} style={{ gridColumn: step.lanes.length + 1, gridRow: 1 }}><span className="sr-only">{step.state}: </span>{move.state}</span>}
+          </li>
         ))}
       </ol>
     );

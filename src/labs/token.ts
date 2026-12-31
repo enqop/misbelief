@@ -53,7 +53,7 @@ export const token: Lab = {
     ["lib.decode(part)", "Turns one part of the token into an object."],
     ["lib.sign(text, key)", "The signature of a text. Only someone with the key can make it."],
     ["lib.same(a, b)", "Compares two texts, and takes equally long whether they differ early or late."],
-    ["now, audience", "The time in seconds, and the name of this service."],
+    ["now, audience", "The time in seconds, and the name of this service. In real tokens aud may also be a list."],
     ["return", "The claims, or null when the token is not to be believed."],
   ],
   play(code, input) {
@@ -81,12 +81,13 @@ export const token: Lab = {
     { name: "The same, written None", side: "attack", run: refused(`${encode({ alg: "None" })}.${encode({ ...mallory, sub: "ada", role: "admin" })}.`) },
     { name: "A token that ran out an hour ago", side: "attack", hidden: true, run: refused(sign(HS, { ...mallory, exp: NOW - 3600 })) },
     { name: "A real token, made for another service", side: "attack", hidden: true, run: refused(sign(HS, { ...mallory, aud: "newsletter" })) },
+    { name: "A real token for the service \"workshop\", which has \"shop\" in it", side: "attack", hidden: true, run: refused(sign(HS, { ...mallory, aud: "workshop" })) },
     { name: "A token that never runs out, because it doesn't say when", side: "attack", hidden: true, run: refused(sign(HS, { sub: "mallory", role: "member", aud: AUDIENCE })) },
     { name: "A token signed with another key", side: "attack", hidden: true, run: refused(sign(HS, { ...mallory, role: "admin" }, "guess")) },
     { name: "A second visitor's valid token", side: "user", hidden: true, run: (code) => code.verify(sign(HS, { sub: "sam", role: "member", aud: AUDIENCE, exp: NOW + 5 }), settings(), lib)?.sub === "sam" ? undefined : "Sam is signed out with a valid token." },
   ],
   hints: {
-    attack: ["Change role to admin and send it. The signature no longer fits, and the server notices.", "The server only checks the signature when the header names a certain algorithm. Who wrote the header?", "Early versions of the standard had an algorithm called none."],
+    attack: ["Change role to admin and send it. The signature no longer fits, and the server notices.", "The server only checks the signature when the header names a certain algorithm. Who wrote the header?", "The standard itself defines an algorithm called none."],
     fix: ["The visitor shouldn't choose how they are checked. Decide it in your code.", "Always compute the signature and compare it, whatever the header says.", "A signature says who wrote the token. It doesn't say that it is still valid, or that it was meant for you. Look at exp and aud."],
   },
   exploit: { header: '{"alg":"none"}', claims: JSON.stringify({ ...mallory, sub: "ada", role: "admin" }), signature: "" },
@@ -103,7 +104,7 @@ export const token: Lab = {
   why: {
     cause: "The token carries its own instructions for checking it. The code followed them before it knew who wrote them. Everything in a request is a claim by the visitor, also the parts that look like settings.",
     cure: "Check with one algorithm, chosen by you. Only when the signature fits do the claims mean anything, and then they still have to be meant for this service and for now.",
-    traps: ["Refusing the word none. Other spellings, and other algorithms, are waiting.", "Checking the signature and forgetting the date. A token stolen last year still opens the door.", "Decoding the claims for a log or a redirect before the check. Unchecked claims are visitor input."],
+    traps: ["Refusing the word none. Other spellings are waiting, and so is the best known trick of this kind: a server that expects RS256 is told HS256, and then uses its own public key, which everyone has, as the secret.", "Checking the signature and forgetting the date. A token stolen last year still opens the door.", "Decoding the claims for a log or a redirect before the check. Unchecked claims are visitor input."],
     elsewhere: ["Storm-0558 (2023) read government mail with a token signed by the wrong key. The signature was real, but nobody checked what that key was allowed to sign.", "Webhooks: verify the signature over the raw body, before you parse it.", "In a product, use a library that is kept up to date, and tell it which algorithm to accept."],
     more: [{ title: "RFC 8725: JWT best current practices", url: "https://www.rfc-editor.org/rfc/rfc8725" }, { title: "OWASP: authentication", url: "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html" }],
   },
@@ -111,6 +112,6 @@ export const token: Lab = {
     ask: "An employee is fired at 10:00. Their token is valid until 18:00 and is checked perfectly. What happens at 11:00?",
     options: ["The token fails, because the account is gone", "They still get in, because the token vouches for itself", "The signature stops matching", "The audience check catches it"],
     answer: 1,
-    because: "Nobody asks the database. That is what makes such tokens fast, and it is their price: you can't take one back. Keep them short, five to fifteen minutes, and check the account when a new one is issued. Or keep sessions on the server.",
+    because: "Nobody asks the database. That is what makes such tokens fast, and it is their price: to take one back you need a list of revoked tokens, and then you ask a database again. Keep them short, five to fifteen minutes, and check the account when a new one is issued. Or keep sessions on the server.",
   },
 };

@@ -4,17 +4,18 @@ export type BeliefId =
 
 /** One thing the system did. The interface draws each kind in its own way. */
 export type Step =
-  | { kind: "text"; title: string; text: string; note?: string }
+  /** `unread` is the part of the text that the system skipped, such as a comment. */
+  | { kind: "text"; title: string; text: string; unread?: [number, number]; note?: string }
   | { kind: "tree"; title: string; source: string; tree: TreeNode; note?: string }
   | { kind: "rows"; title: string; columns: string[]; rows: Cell[][]; note?: string }
   | { kind: "hop"; title: string; from: string; to: string; text: string; note?: string }
   | { kind: "memory"; title: string; cells: MemoryCell[]; note?: string }
-  | { kind: "lanes"; title: string; lanes: string[]; moves: { lane: number; text: string }[]; note?: string };
+  | { kind: "lanes"; title: string; lanes: string[]; moves: { lane: number; text: string; state?: string | number }[]; /** The name of a column that shows `state`, shared by all lanes. */ state?: string; note?: string };
 
 export type Cell = string | number | boolean | null;
 
 /** `start` and `end` point into the source text, so that a node knows whose bytes it is made of. */
-export interface TreeNode { label: string; start: number; end: number; children: TreeNode[] }
+export interface TreeNode { label: string; start: number; end: number; children: TreeNode[]; /** Written, but never read by the system. */ unread?: boolean }
 
 export interface MemoryCell { byte: number; region: string; written?: boolean; read?: boolean }
 
@@ -36,6 +37,8 @@ export interface Play {
   steps: Step[];
   /** True when the attacker got what the goal asks for. */
   won: boolean;
+  /** True when the code itself failed, so that the attempt says nothing about the attack. */
+  broken?: boolean;
   /** One or two sentences: what happened, in words. */
   say: string;
 }

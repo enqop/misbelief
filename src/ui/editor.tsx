@@ -8,7 +8,7 @@ export function Editor({ value, onChange, label, file }: { value: string; onChan
   const lines = value.split("\n");
   const same = "code-text col-start-1 row-start-1 whitespace-pre p-0 tab-2";
   return (
-    <div className="surface overflow-hidden">
+    <div className="surface editor overflow-hidden focus-within:outline-2 focus-within:outline-ring focus-within:outline-offset-2">
       <div className="flex items-baseline justify-between gap-4 border-separator border-b px-5 py-3">
         <span className="type-label">{file}</span>
         <span id={help} className="type-caption text-muted-foreground max-sm:hidden">Escape, then Tab, leaves the editor</span>

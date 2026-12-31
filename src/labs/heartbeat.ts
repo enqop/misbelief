@@ -28,6 +28,7 @@ const latin = (text: string) => Array.from(bytes(text), (byte) => String.fromCha
 const leaks = (payload: string, claimed: number) => (code: Code) => {
   const { reply, reads, size } = beat(code, payload, claimed);
   const over = reads.find(([start, length]) => start < 4 || start + length > 4 + size);
+  if (over && reply !== null && reply !== undefined && String(reply).length <= size) return "The reply is right, but the function read past the end and cut the rest off afterwards. One day somebody logs it, or the read itself crashes.";
   return over && reply !== null && reply !== undefined ? `The reply has ${String(reply).length} bytes, and only ${size} were sent. The rest is someone else's.` : undefined;
 };
 const echoes = (payload: string) => (code: Code) => { const { reply } = beat(code, payload, bytes(payload).length); return reply === latin(payload) ? undefined : `"${payload}" didn't come back. The other side thinks the server is gone.`; };
@@ -59,8 +60,10 @@ export const heartbeat: Lab = {
     ["return", "The reply, or null to drop the message without an answer."],
   ],
   play(code, input) {
-    const payload = (input.payload ?? "").slice(0, 40);
-    const claimed = Number(input.claimed);
+    let payload = input.payload ?? "";
+    while (bytes(payload).length > 40) payload = payload.slice(0, -1);
+    const claimed = (input.claimed ?? "").trim() === "" ? Number.NaN : Number(input.claimed);
+    if (Number.isNaN(claimed)) return { steps: [], won: false, say: "The length has to be a number." };
     const { reply, cells, reads, size } = beat(code, payload, claimed);
     const [start, length] = reads.at(-1) ?? [0, 0];
     const grid: MemoryCell[] = Array.from(cells, (byte, i) => ({ byte, region: i < 4 ? "header" : i < 4 + size ? "your bytes" : i < 4 + size + NEAR.length ? "someone else's data" : "free", written: i >= 4 && i < 4 + size, read: i >= start && i < start + length }));
@@ -70,7 +73,8 @@ export const heartbeat: Lab = {
       { kind: "hop", title: "The server answers", from: "Server", to: "You", text: reply === null || reply === undefined ? "(nothing)" : String(reply) },
     ];
     const extra = String(reply ?? "").slice(size);
-    if (extra.length > 4) return { steps, won: true, say: `You sent ${size} bytes and got ${String(reply).length}. The rest lay next to yours: a PIN and part of a key. The server's log shows an ordinary heartbeat.` };
+    const found = [/pin=\d{4}/.test(extra) && "a PIN", /KEY=\w{3}/.test(extra) && "part of a key"].filter(Boolean).join(" and ");
+    if (extra.length > 4) return { steps, won: true, say: `You sent ${size} bytes and got ${String(reply).length}. The rest lay next to yours: ${found || "the beginning of someone's data. Ask for more"}. The server's log shows nothing unusual.` };
     return { steps, won: false, say: reply === null || reply === undefined ? "The server drops the message." : "You get your own bytes back, as it should be." };
   },
   cases: [

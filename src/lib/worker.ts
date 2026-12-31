@@ -9,9 +9,12 @@ const answer = self.postMessage.bind(self);
 for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "WebTransport", "EventSource", "importScripts", "indexedDB", "caches", "BroadcastChannel", "Worker"])
   Object.defineProperty(scope, name, { value: undefined, configurable: false, writable: false });
 
-export type Job = { id: number; lab: string; source: string; input?: Input };
+export type Job = { lab: string; source: string; input?: Input };
 self.onmessage = ({ data }: MessageEvent<Job>) => {
   const lab = labById(data.lab);
   if (!lab) return;
-  answer({ id: data.id, result: data.input ? play(lab, data.source, data.input) : grade(lab, data.source) });
+  const result = data.input ? play(lab, data.source, data.input) : grade(lab, data.source);
+  // A learner's code can return things that can't be sent, such as a function.
+  try { answer({ result }); } catch { answer({ result: JSON.parse(JSON.stringify(result)) }); }
 };
+answer("ready");

@@ -16,12 +16,13 @@ function usual(seed: number, typos = 0.1): Day {
   });
 }
 /** Password spraying: a few popular passwords, one try each, on many accounts. */
-export function spray(seed: number, options: { accounts: number; ips: number; perAccount: number; hit: boolean }): Day {
+export function spray(seed: number, options: { accounts: number; ips: number; perAccount: number; hit: boolean; net?: string }): Day {
   const { int } = dice(seed);
   const day: Day = [];
+  const net = options.net ?? "192.0.2.";
   for (let i = 0; i < options.accounts; i++)
-    for (let n = 0; n < options.perAccount; n++) day.push({ minute: int(0, 59), user: `customer${i + 1}`, ip: `192.0.2.${(i * options.perAccount + n) % options.ips + 1}`, ok: false });
-  if (options.hit) day.push({ minute: 59, user: "customer7", ip: "192.0.2.1", ok: true });
+    for (let n = 0; n < options.perAccount; n++) day.push({ minute: int(0, 59), user: `customer${i + 1}`, ip: `${net}${(i * options.perAccount + n) % options.ips + 1}`, ok: false });
+  if (options.hit) day.push({ minute: 59, user: "customer7", ip: `${net}1`, ok: true });
   return day;
 }
 const probe: Day = Array.from({ length: 60 }, (_, minute) => ({ minute, user: "uptime-check", ip: "10.0.0.5", ok: false }));
@@ -82,9 +83,10 @@ export const detect: Lab = {
     { name: "Monday morning: half the office mistypes", side: "user", run: calm(quietNight(3, [], 0.55), "It was Monday morning, and people had forgotten their passwords.") },
     { name: "One account, guessed 45 times and then opened", side: "attack", run: rings(quietNight(4, guessing), "Person03's account was guessed open, and nobody woke up.") },
     { name: "One password on 80 accounts, from one address", side: "attack", run: rings(quietNight(5, spray(11, { accounts: 80, ips: 1, perAccount: 1, hit: true })), "80 accounts were tried, and nobody woke up.") },
-    { name: "The same, from 80 addresses", side: "attack", hidden: true, run: rings(quietNight(6, spray(12, { accounts: 80, ips: 80, perAccount: 1, hit: false })), "Each address failed once. Looking at each address by itself shows nothing. Look at all of them together.") },
+    { name: "The same, from 80 addresses", side: "attack", hidden: true, run: rings(quietNight(6, spray(12, { accounts: 80, ips: 80, perAccount: 1, hit: false, net: "198.18.7." })), "Each address failed once. Looking at each address by itself shows nothing. Look at all of them together.") },
     { name: "Everybody has a new password today", side: "user", hidden: true, run: calm(quietNight(8, [], 0.9), "All passwords had expired. Everyone failed, and then everyone got in.") },
-    { name: "Slow guessing of one account from 25 addresses", side: "attack", hidden: true, run: rings(quietNight(9, guessing.filter((_, i) => i % 2 === 0 || i === 45).map((one, i) => ({ ...one, ip: `192.0.2.${i + 1}` }))), "One account failed more than twenty times from everywhere, and then opened.") },
+    { name: "Slow guessing of one account from 25 addresses", side: "attack", hidden: true, run: rings(quietNight(9, guessing.filter((_, i) => i % 2 === 0 || i === 45).map((one, i) => ({ ...one, ip: `198.18.9.${i + 1}` }))), "One account failed more than twenty times from everywhere, and then opened.") },
+    { name: "Someone guesses the password of uptime-check", side: "attack", hidden: true, run: rings(quietNight(10, guessing.map((one) => ({ ...one, user: "uptime-check", ip: "198.18.3.3" }))), "45 guesses at uptime-check from a strange address, and nobody woke up. The exception was for one machine, not for everyone who uses its name.") },
   ],
   hints: {
     attack: ["The alarm counts failures for each address. How many failures does each of your addresses make?", "50 accounts from 10 addresses are 5 failures each."],
@@ -110,7 +112,7 @@ export const detect: Lab = {
   why: {
     cause: "We would notice: the rule was written with one picture in mind, a single computer that hammers at the door. Attackers read about such rules as well. They rent addresses for a few euros.",
     cure: "Describe what the attacker can't avoid. They can change address, speed and time. But someone who guesses passwords fails on many accounts and doesn't get in. That is the shape to look for.",
-    traps: ["Lowering the limit to three. Then Monday morning rings.", "Leaving an exception too wide. If you skip everyone called uptime-check, that is the name an attacker will use.", "Collecting every log and reading none. Equifax had the traffic, and a certificate that had been expired for ten months kept the tool from looking into it."],
+    traps: ["Lowering the limit to three. Then Monday morning rings.", "Leaving an exception too wide. If you skip everyone called uptime-check, that is the name an attacker will use.", "Collecting every log and reading none. Equifax had the traffic, and a certificate that had run out long before kept the tool from looking into it."],
     elsewhere: ["Write the test before the rule: replay an attack and see if it rings. That is detection as code.", "A false account that nobody uses, or a key left lying around on purpose, rings only for thieves. Such canary tokens have almost no false alarms.", "The better repair is that a guessed password isn't enough: passkeys, or a second factor."],
     more: [{ title: "MITRE ATT&CK: password spraying", url: "https://attack.mitre.org/techniques/T1110/003/" }, { title: "Canarytokens", url: "https://canarytokens.org/" }],
   },
